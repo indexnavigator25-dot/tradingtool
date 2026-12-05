@@ -8,11 +8,13 @@ export const MARKET_SCAN_MAX_TIMEOUT_MS = 15_000;
 export const MARKET_SCAN_TIMEOUT_MS = MARKET_SCAN_MAX_TIMEOUT_MS;
 
 export function getMarketScanWindowMs(tradeIntervalSeconds: number): number {
-  const halfIntervalMs = Math.floor(tradeIntervalSeconds * 500);
-  return Math.max(
-    MARKET_SCAN_MIN_TIMEOUT_MS,
-    Math.min(MARKET_SCAN_MAX_TIMEOUT_MS, halfIntervalMs)
-  );
+  if (tradeIntervalSeconds < 30) {
+    return Math.max(
+      MARKET_SCAN_MIN_TIMEOUT_MS,
+      Math.floor(tradeIntervalSeconds * 1000)
+    );
+  }
+  return MARKET_SCAN_MAX_TIMEOUT_MS;
 }
 
 export interface MarketScanScoreFactors {
