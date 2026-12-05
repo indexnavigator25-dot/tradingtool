@@ -3,14 +3,16 @@ import type { ActiveSymbol } from '@deriv/core';
 import type { ContractMode } from '@/lib/types';
 
 export const MARKET_SCAN_TICK_COUNT = 1000;
-export const MARKET_SCAN_MIN_TIMEOUT_MS = 10_000;
+export const MARKET_SCAN_MIN_TIMEOUT_MS = 500;
 export const MARKET_SCAN_MAX_TIMEOUT_MS = 15_000;
 export const MARKET_SCAN_TIMEOUT_MS = MARKET_SCAN_MAX_TIMEOUT_MS;
 
-export function getMarketScanWindowMs(): number {
-  const range = MARKET_SCAN_MAX_TIMEOUT_MS - MARKET_SCAN_MIN_TIMEOUT_MS;
-  return MARKET_SCAN_MIN_TIMEOUT_MS +
-    Math.floor(Math.random() * (range + 1));
+export function getMarketScanWindowMs(tradeIntervalSeconds: number): number {
+  const halfIntervalMs = Math.floor(tradeIntervalSeconds * 500);
+  return Math.max(
+    MARKET_SCAN_MIN_TIMEOUT_MS,
+    Math.min(MARKET_SCAN_MAX_TIMEOUT_MS, halfIntervalMs)
+  );
 }
 
 export interface MarketScanScoreFactors {

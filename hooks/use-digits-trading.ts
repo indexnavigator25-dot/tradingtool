@@ -27,7 +27,6 @@ import {
   getScannableMarkets,
   getMarketScanWindowMs,
   MARKET_SCAN_MAX_TIMEOUT_MS,
-  MARKET_SCAN_TIMEOUT_MS,
   MARKET_SCAN_TICK_COUNT,
   isRecoveryCandidateQualified,
   isTradingCandidateQualified,
@@ -127,6 +126,15 @@ export interface AutoTradingScheduleProgress {
   deadlineAt: number;
   waitingForNextInterval: boolean;
   nextIntervalAt: number | null;
+}
+
+interface PendingTradeSettlement {
+  status: 'pending' | 'settled' | 'failed';
+  settledProfit: number | null;
+  error: unknown;
+  marketName: string;
+  generation: number;
+  completion: Promise<void>;
 }
 
 function isTradeDurationUnit(unit: string): unit is TradeDurationUnit {
@@ -645,18 +653,9 @@ async function scanMarkets(
         reportProgress();
         checkScanCompletion();
         if (finished) return;
-        finish(
-          getScanResult().then((result) => {
-            if (result.candidates.length === 0) {
-              throw new Error(
-                'No market digit history was available to select a market within 15 seconds.'
-              );
-            }
-            return result;
-          })
-        );
+        finish(getScanResult());
       }
-    }, MARKET_SCAN_MAX_TIMEOUT_MS);
+    }, scanWindowMs);
     removeConnectionListener = ws.onConnectionStateChange((connected) => {
       if (!connected) finish(CONNECTION_LOST);
     });
@@ -1250,7 +1249,9 @@ export function useDigitsTrading({
     const scheduleStartedAt = Date.now();
     const scheduleDeadlineAt = scheduleStartedAt + parsedRunDurationMinutes * 60_000;
     const tradeIntervalMs = parsedTradeIntervalSeconds * 1000;
-    let nextTradeAt = scheduleStartedAt + tradeIntervalMs;
+    const scanWindowMs = getMarketScanWindowMs(parsedTradeIntervalSeconds);
+    let nextTradeAt = scheduleStartedAt + scanWindowMs;
+    let pendingSettlement: PendingTradeSettlement | null = null;
     autoSessionRef.current = session;
     setAutoTradingSchedule({
       tradeIntervalSeconds: parsedTradeIntervalSeconds,
@@ -1279,6 +1280,7 @@ export function useDigitsTrading({
     const rejectedCandidates = new Map<string, number>();
     const skippedUnfavorableCandidates = new Set<string>();
     let lastSelectedCandidateKey: string | null = null;
+    let lastEmptyScanWarningAt = 0;
     const marketHistoryCache = new Map<string, MarketHistoryCacheEntry>();
     const historyRequestScheduler: MarketHistoryRequestScheduler = {
       nextRequestAt: 0,
@@ -1312,50 +1314,101 @@ export function useDigitsTrading({
         )
       : null;
     let scanNumber = 0;
-    const waitForScheduledSlot = async (): Promise<boolean> => {
-      let waitingForNextInterval = false;
-      while (!session.stopRequested) {
-        const now = Date.now();
-        if (now >= scheduleDeadlineAt) return false;
-        if (now >= nextTradeAt) {
-          setAutoTradingSchedule((schedule) =>
-            schedule
-              ? { ...schedule, waitingForNextInterval: false, nextIntervalAt: null }
-              : null
-          );
-          return true;
+    const updateScheduledSlotState = (): boolean => {
+      const now = Date.now();
+      const slotReady =
+        now >= nextTradeAt &&
+        now < scheduleDeadlineAt &&
+        pendingSettlement?.status !== 'pending';
+      const waitingForNextInterval = now < scheduleDeadlineAt && !slotReady;
+      const nextIntervalAt = waitingForNextInterval ? nextTradeAt : null;
+      setAutoTradingSchedule((schedule) => {
+        if (
+          !schedule ||
+          (
+            schedule.waitingForNextInterval === waitingForNextInterval &&
+            schedule.nextIntervalAt === nextIntervalAt
+          )
+        ) {
+          return schedule;
         }
-
-        if (!waitingForNextInterval) {
-          waitingForNextInterval = true;
-          setAutoTradingSchedule((schedule) =>
-            schedule
-              ? { ...schedule, waitingForNextInterval: true, nextIntervalAt: nextTradeAt }
-              : null
-          );
-        }
-
-        const waitMs = Math.max(
-          1,
-          Math.min(nextTradeAt, scheduleDeadlineAt) - Date.now()
-        );
-        await new Promise((resolve) =>
-          setTimeout(resolve, Math.min(CONNECTION_POLL_INTERVAL_MS, waitMs))
-        );
-      }
-      return false;
+        return { ...schedule, waitingForNextInterval, nextIntervalAt };
+      });
+      return slotReady;
     };
     const scheduleNextTradeInterval = () => {
       nextTradeAt = Date.now() + tradeIntervalMs;
-      setAutoTradingSchedule((schedule) =>
-        schedule
-          ? {
-              ...schedule,
-              waitingForNextInterval: true,
-              nextIntervalAt: nextTradeAt,
-            }
-          : null
+      updateScheduledSlotState();
+    };
+    const consumePendingSettlement = (): boolean => {
+      const pending = pendingSettlement;
+      if (!pending || pending.status === 'pending') return false;
+      pendingSettlement = null;
+
+      if (pending.status === 'failed') {
+        throw pending.error;
+      }
+
+      const settledProfit = pending.settledProfit;
+      if (settledProfit === null || !Number.isFinite(settledProfit)) {
+        throw new Error(localize('The trade settlement returned an invalid profit value.'));
+      }
+
+      if (pending.generation === autoSessionStatsRef.current.generation) {
+        autoSessionStatsRef.current.profit =
+          Math.round((autoSessionStatsRef.current.profit + settledProfit) * 100) / 100;
+        setAutoTradingProfit(autoSessionStatsRef.current.profit);
+      }
+      if (recoveryState) {
+        const previousRecoveryState = recoveryState;
+        recoveryState = advanceStrategyRecoveryState(recoveryState, settledProfit);
+        if (
+          recoveryState.activeGroup === recoveryState.baseGroup &&
+          previousRecoveryState.recoveryActive
+        ) {
+          toast.info(localize('Recovery win: returning to Group {{group}}.', {
+            group: recoveryState.baseGroup,
+          }));
+        } else if (recoveryState.activeGroup !== previousRecoveryState.activeGroup) {
+          toast.info(localize('Recovery loss: switching to Group {{group}} contracts.', {
+            group: recoveryState.activeGroup,
+          }));
+        }
+      }
+
+      const sessionProfit = autoSessionStatsRef.current.profit;
+      if (takeProfitTarget !== null && sessionProfit >= takeProfitTarget) {
+        reachedThreshold = {
+          outcome: 'take-profit',
+          profit: sessionProfit,
+          market: pending.marketName,
+        };
+        setThresholdResult(reachedThreshold);
+        return true;
+      }
+      if (stopLossTarget !== null && sessionProfit <= -stopLossTarget) {
+        reachedThreshold = {
+          outcome: 'stop-loss',
+          profit: sessionProfit,
+          market: pending.marketName,
+        };
+        setThresholdResult(reachedThreshold);
+        return true;
+      }
+
+      const next = getNextMartingaleStake(
+        baseStake,
+        multiplier,
+        martingaleMode,
+        settledProfit,
+        martingaleProgress
       );
+      if (!Number.isFinite(next.stake) || next.stake <= 0) {
+        throw new Error(localize('Martingale stake exceeded the supported numeric range. Auto-trading was stopped.'));
+      }
+      nextStake = next.stake;
+      martingaleProgress = next.progress;
+      return false;
     };
 
     const scanForMarket = async (): Promise<ScannedMarketSelection | null> => {
@@ -1386,8 +1439,7 @@ export function useDigitsTrading({
           throw new Error(localize('No open, unsuspended continuous indices are available to scan.'));
         }
         const totalMarkets = eligibleMarkets.length;
-        const scanWindowMs = getMarketScanWindowMs();
-        const scanDeadlineAt = Date.now() + MARKET_SCAN_MAX_TIMEOUT_MS;
+        const scanDeadlineAt = Date.now() + scanWindowMs;
         setAutoTradingScanProgress({
           phase: 'scanning',
           scanOnly,
@@ -1415,7 +1467,10 @@ export function useDigitsTrading({
           eligibleMarkets,
           activeStrategy,
           scanWindowMs,
-          () => session.stopRequested || Date.now() >= scheduleDeadlineAt,
+          () => {
+            updateScheduledSlotState();
+            return session.stopRequested || Date.now() >= scheduleDeadlineAt;
+          },
           subscribeToActiveTicks,
           marketHistoryCache,
           historyRequestScheduler,
@@ -1449,6 +1504,18 @@ export function useDigitsTrading({
               }
             : progress
         );
+        if (scanResult.candidates.length === 0) {
+          const now = Date.now();
+          if (now - lastEmptyScanWarningAt >= MARKET_SCAN_MAX_TIMEOUT_MS) {
+            console.warn('[strategy bot] No usable market history is available yet; the scanner will retry.', {
+              historyLoadedMarkets: scanResult.historyLoadedMarkets,
+              totalMarkets,
+              unavailableMarkets: scanResult.unavailableMarkets,
+            });
+            lastEmptyScanWarningAt = now;
+          }
+          continue;
+        }
 
         const candidatesToEvaluate = scanResult.candidates.filter((candidate) => {
           const key = getScanCandidateKey(
@@ -1514,9 +1581,11 @@ export function useDigitsTrading({
         const rejectedUntil = candidatePool.length === 0
           ? Math.min(...rejectedCandidates.values())
           : Number.POSITIVE_INFINITY;
-        const retryDelay = Number.isFinite(rejectedUntil)
-          ? Math.max(0, rejectedUntil - Date.now())
-          : Math.min(1_000, Math.max(0, scheduleDeadlineAt - Date.now()));
+        const retryDelay = candidatePool.length === 0
+          ? Math.min(250, Math.max(0, scheduleDeadlineAt - Date.now()))
+          : Number.isFinite(rejectedUntil)
+            ? Math.max(0, rejectedUntil - Date.now())
+            : Math.min(1_000, Math.max(0, scheduleDeadlineAt - Date.now()));
         if (retryDelay > 0) {
           await new Promise((resolve) => setTimeout(resolve, retryDelay));
         }
@@ -1589,14 +1658,13 @@ export function useDigitsTrading({
 
     try {
       while (!session.stopRequested) {
-        if (scanOnly) {
-          const hasScheduledSlot = await waitForScheduledSlot();
-          if (!hasScheduledSlot) break;
-        }
         const selection = await scanForMarket();
         if (!selection) break;
         const { candidate, qualified } = selection;
         if (Date.now() >= scheduleDeadlineAt) break;
+        if (consumePendingSettlement()) break;
+        const hasScheduledSlot = updateScheduledSlotState();
+        if (!hasScheduledSlot) continue;
         if (!scanOnly && !isAuthenticatedRef.current) {
           session.stopRequested = true;
           break;
@@ -1618,10 +1686,6 @@ export function useDigitsTrading({
                 }
               : progress
           );
-          await new Promise((resolve) =>
-            setTimeout(resolve, getMarketScanWindowMs())
-          );
-          if (session.stopRequested) break;
           scheduleNextTradeInterval();
           continue;
         }
@@ -1633,9 +1697,8 @@ export function useDigitsTrading({
           () => session.stopRequested || Date.now() >= scheduleDeadlineAt
         );
         if (!connected) break;
-
-        const hasScheduledSlot = await waitForScheduledSlot();
-        if (!hasScheduledSlot) break;
+        if (consumePendingSettlement()) break;
+        if (!updateScheduledSlotState()) continue;
 
         const barrier = candidate.barrier ?? undefined;
         const proposalParams = {
@@ -1764,64 +1827,35 @@ export function useDigitsTrading({
         const tradeGeneration = autoSessionStatsRef.current.generation;
         autoSessionStatsRef.current.tradeCount += 1;
         setAutoTradingTradeCount(autoSessionStatsRef.current.tradeCount);
-        const settledProfit = await waitForContractSettlement(tradingWs, purchase.contractId);
-        if (tradeGeneration === autoSessionStatsRef.current.generation) {
-          autoSessionStatsRef.current.profit =
-            Math.round((autoSessionStatsRef.current.profit + settledProfit) * 100) / 100;
-          setAutoTradingProfit(autoSessionStatsRef.current.profit);
-        }
-        if (recoveryState) {
-          const previousRecoveryState = recoveryState;
-          recoveryState = advanceStrategyRecoveryState(recoveryState, settledProfit);
-          if (
-            recoveryState.activeGroup === recoveryState.baseGroup &&
-            previousRecoveryState.recoveryActive
-          ) {
-            toast.info(localize('Recovery win: returning to Group {{group}}.', {
-              group: recoveryState.baseGroup,
-            }));
-          } else if (recoveryState.activeGroup !== previousRecoveryState.activeGroup) {
-            toast.info(localize('Recovery loss: switching to Group {{group}} contracts.', {
-              group: recoveryState.activeGroup,
-            }));
+        const pending: PendingTradeSettlement = {
+          status: 'pending',
+          settledProfit: null,
+          error: null,
+          marketName: market.underlying_symbol_name || market.underlying_symbol,
+          generation: tradeGeneration,
+          completion: Promise.resolve(),
+        };
+        pending.completion = waitForContractSettlement(
+          tradingWs,
+          purchase.contractId
+        ).then(
+          (settledProfit) => {
+            pending.settledProfit = settledProfit;
+            pending.status = 'settled';
+          },
+          (error: unknown) => {
+            pending.error = error;
+            pending.status = 'failed';
           }
-        }
-        const sessionProfit = autoSessionStatsRef.current.profit;
-
-        if (takeProfitTarget !== null && sessionProfit >= takeProfitTarget) {
-          reachedThreshold = {
-            outcome: 'take-profit',
-            profit: sessionProfit,
-            market: market.underlying_symbol_name || market.underlying_symbol,
-          };
-          setThresholdResult(reachedThreshold);
-          break;
-        }
-        if (stopLossTarget !== null && sessionProfit <= -stopLossTarget) {
-          reachedThreshold = {
-            outcome: 'stop-loss',
-            profit: sessionProfit,
-            market: market.underlying_symbol_name || market.underlying_symbol,
-          };
-          setThresholdResult(reachedThreshold);
-          break;
-        }
-
-        const next = getNextMartingaleStake(
-          baseStake,
-          multiplier,
-          martingaleMode,
-          settledProfit,
-          martingaleProgress
         );
-        nextStake = next.stake;
-        if (!Number.isFinite(nextStake) || nextStake <= 0) {
-          throw new Error(localize('Martingale stake exceeded the supported numeric range. Auto-trading was stopped.'));
-        }
-        martingaleProgress = next.progress;
-
+        pendingSettlement = pending;
+        updateScheduledSlotState();
       }
 
+      if (pendingSettlement) {
+        await pendingSettlement.completion;
+        consumePendingSettlement();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : localize('Auto-trading stopped unexpectedly.');
       toast.error(localize('Auto-trading stopped'), { description: message });

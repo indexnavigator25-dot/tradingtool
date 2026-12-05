@@ -168,7 +168,7 @@ export function MarketScannerNotification({
   const isEvaluating = progress.phase === 'evaluating';
   const isWaiting = schedule?.waitingForNextInterval === true;
   const isComplete = (isSelected || isPreview) && !isWaiting;
-  const isLiveScanning = (progress.phase === 'scanning' || isEvaluating) && !isWaiting;
+  const isLiveScanning = progress.phase === 'scanning' || isEvaluating;
   const prediction = progress.prediction;
   const hasSignal = prediction?.ruleMatched ?? false;
   const resolvedHistoryMarkets =
@@ -176,13 +176,15 @@ export function MarketScannerNotification({
   const progressPercent = progress.totalMarkets > 0
     ? Math.min(100, (resolvedHistoryMarkets / progress.totalMarkets) * 100)
     : 0;
-  const showcaseProgress = isComplete || isWaiting ? 100 : progressPercent;
+  const showcaseProgress = isComplete ? 100 : progressPercent;
   const activeGroup = progress.activeGroup ?? progress.baseGroup;
   const showcaseGroup = activeGroup
     ? localize('Group {{group}}', { group: activeGroup })
     : groupName;
   const statusText = isWaiting
-    ? localize('WAITING FOR NEXT TRADE')
+    ? isLiveScanning
+      ? localize('SCANNING · WAITING FOR NEXT TRADE')
+      : localize('WAITING FOR NEXT TRADE')
     : isSelected
     ? localize('MARKET SELECTED')
     : isPreview
@@ -235,8 +237,8 @@ export function MarketScannerNotification({
     >
         <div
           className={`scanner-showcase relative mb-3 overflow-hidden rounded-xl border ${
-            isWaiting ? 'is-waiting' : isLiveScanning ? 'is-active' : ''
-          }`}
+            isLiveScanning ? 'is-active ' : ''
+          }${isWaiting ? 'is-waiting' : ''}`}
         >
           <div className="scanner-showcase-stars" aria-hidden="true" />
           <div className="scanner-showcase-header">

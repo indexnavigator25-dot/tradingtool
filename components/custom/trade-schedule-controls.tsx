@@ -108,10 +108,8 @@ export function TradeScheduleControls({
         </div>
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           {localize(
-            'The scanner waits {{minInterval}}-{{maxInterval}} seconds between bot trades. Run duration: 1-{{maxMinutes}} minutes or 1-{{maxHours}} hours.',
+            'The scanner keeps evaluating markets while waiting for the next trade slot. It waits for the current contract to settle before opening another. Run duration: 1-{{maxMinutes}} minutes or 1-{{maxHours}} hours.',
             {
-              minInterval: AUTO_TRADING_SCHEDULE_LIMITS.minTradeIntervalSeconds,
-              maxInterval: AUTO_TRADING_SCHEDULE_LIMITS.maxTradeIntervalSeconds,
               maxMinutes: AUTO_TRADING_SCHEDULE_LIMITS.maxDurationMinutes,
               maxHours: AUTO_TRADING_SCHEDULE_LIMITS.maxDurationHours,
             }
