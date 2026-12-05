@@ -7,6 +7,7 @@
  * (/edit) so the editor preview is fully live.
  */
 
+import { useDeferredValue } from 'react';
 import { useDigitsTrading } from '../hooks/use-digits-trading';
 import { useDerivWSContext } from '@/components/custom/deriv-ws-provider';
 import { useLogoSrc } from '@/components/custom/logo-src-provider';
@@ -45,6 +46,9 @@ export function LiveDigits({
     isAuthenticated: !!auth.wsUrl,
     onAuthWSFailed: logout,
   });
+  const currentTick = useDeferredValue(trading.currentTick);
+  const lastDigit = useDeferredValue(trading.lastDigit);
+  const digitStats = useDeferredValue(trading.digitStats);
 
   return (
     <DigitsView
@@ -63,9 +67,9 @@ export function LiveDigits({
       symbols={trading.symbols}
       activeSymbol={trading.activeSymbol}
       selectSymbol={trading.selectSymbol}
-      currentTick={trading.currentTick}
-      lastDigit={trading.lastDigit}
-      digitStats={trading.digitStats}
+      currentTick={currentTick}
+      lastDigit={lastDigit}
+      digitStats={digitStats}
       pipSize={trading.pipSize}
       openPositions={trading.openPositions}
       tradeType={trading.tradeType}
@@ -78,6 +82,9 @@ export function LiveDigits({
       duration={trading.duration}
       setDuration={trading.setDuration}
       durationLimits={trading.durationLimits}
+      durationUnit={trading.durationUnit}
+      setDurationUnit={trading.setDurationUnit}
+      durationOptions={trading.durationOptions}
       proposal={trading.proposal}
       isProposalLoading={trading.isProposalLoading}
       buyContract={trading.buyContract}
@@ -99,11 +106,13 @@ export function LiveDigits({
       autoTradingProfit={trading.autoTradingProfit}
       autoTradingMarket={trading.autoTradingMarket}
       autoTradingEstimatedWinRate={trading.autoTradingEstimatedWinRate}
-      autoTradingScanProgress={trading.autoTradingScanProgress}
-      tradesPerMinute={trading.tradesPerMinute}
-      setTradesPerMinute={trading.setTradesPerMinute}
-      runDurationHours={trading.runDurationHours}
-      setRunDurationHours={trading.setRunDurationHours}
+      autoTradingScanProgressStore={trading.autoTradingScanProgressStore}
+      tradeIntervalSeconds={trading.tradeIntervalSeconds}
+      setTradeIntervalSeconds={trading.setTradeIntervalSeconds}
+      runDuration={trading.runDuration}
+      setRunDuration={trading.setRunDuration}
+      runDurationUnit={trading.runDurationUnit}
+      setRunDurationUnit={trading.setRunDurationUnit}
       autoTradingSchedule={trading.autoTradingSchedule}
       thresholdResult={trading.thresholdResult}
       clearThresholdResult={trading.clearThresholdResult}

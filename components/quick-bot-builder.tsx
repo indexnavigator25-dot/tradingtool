@@ -5,11 +5,13 @@ import { Bot, Play, Plus, RotateCcw, Settings2, Sparkles, Trash2, X, Zap } from 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { DurationUnitSelect } from '@/components/custom/duration-unit-select';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
 import {
   compileUserTradingStrategy,
 } from '@/lib/user-trading-strategy';
 import { TRADING_DEFAULTS } from '@/lib/trading-defaults';
+import type { DurationOption, TradeDurationUnit } from '@/lib/duration-utils';
 import type {
   RecoveryGroupSelection,
   SavedBotSettings,
@@ -37,6 +39,9 @@ interface QuickBotBuilderProps {
   onStakeChange: (value: string) => void;
   duration: number;
   onDurationChange: (value: number) => void;
+  durationUnit: TradeDurationUnit;
+  onDurationUnitChange: (value: TradeDurationUnit) => void;
+  durationOptions: DurationOption[];
   takeProfit: string;
   onTakeProfitChange: (value: string) => void;
   stopLoss: string;
@@ -160,6 +165,9 @@ export function QuickBotBuilder({
   onStakeChange,
   duration,
   onDurationChange,
+  durationUnit,
+  onDurationUnitChange,
+  durationOptions,
   takeProfit,
   onTakeProfitChange,
   stopLoss,
@@ -258,6 +266,7 @@ export function QuickBotBuilder({
     setRecoveryEnabled(previewBot.recoveryEnabled ?? false);
     setRecoveryGroup(previewBot.recoveryGroup ?? 'auto');
     onStakeChange(previewBot.stake ?? TRADING_DEFAULTS.stake);
+    onDurationUnitChange(previewBot.durationUnit ?? TRADING_DEFAULTS.durationUnit);
     onDurationChange(previewBot.duration ?? TRADING_DEFAULTS.duration);
     onTakeProfitChange(previewBot.takeProfit ?? TRADING_DEFAULTS.takeProfit);
     onStopLossChange(previewBot.stopLoss ?? TRADING_DEFAULTS.stopLoss);
@@ -268,6 +277,7 @@ export function QuickBotBuilder({
     setSavedNotice(localize('Bot loaded. Adjust its inputs, then run it.'));
   }, [
     localize,
+    onDurationUnitChange,
     onDurationChange,
     onMartingaleMultiplierChange,
     onStakeChange,
@@ -300,11 +310,14 @@ export function QuickBotBuilder({
     () => compileUserTradingStrategy(description),
     [description]
   );
+  const durationOption = durationOptions.find((option) => option.unit === durationUnit) ??
+    durationOptions[0];
   const parsedDuration = Number(durationDraft);
   const isDurationDraftValid = (
+    durationOption !== undefined &&
     Number.isInteger(parsedDuration) &&
-    parsedDuration >= 1 &&
-    parsedDuration <= 200
+    parsedDuration >= durationOption.min &&
+    parsedDuration <= durationOption.max
   );
   const parsedRecoveryMultiplier = Number(martingaleMultiplier);
   const isRecoveryMultiplierValid = Number.isFinite(parsedRecoveryMultiplier) &&
@@ -330,6 +343,7 @@ export function QuickBotBuilder({
     setRecoveryGroup('auto');
     setDurationDraft(String(TRADING_DEFAULTS.duration));
     onStakeChange(TRADING_DEFAULTS.stake);
+    onDurationUnitChange(TRADING_DEFAULTS.durationUnit);
     onDurationChange(TRADING_DEFAULTS.duration);
     onTakeProfitChange(TRADING_DEFAULTS.takeProfit);
     onStopLossChange(TRADING_DEFAULTS.stopLoss);
@@ -345,7 +359,13 @@ export function QuickBotBuilder({
       return null;
     }
     if (!isDurationDraftValid) {
-      setSaveError(localize('Duration must be between 1 and 200 ticks.'));
+      setSaveError(durationOption
+        ? localize('Duration must be between {{min}} and {{max}} {{unit}}.', {
+            min: durationOption.min,
+            max: durationOption.max,
+            unit: durationOption.label,
+          })
+        : localize('Choose a supported duration unit.'));
       setSavedNotice(null);
       return null;
     }
@@ -384,6 +404,7 @@ export function QuickBotBuilder({
     return {
       stake,
       duration: parsedDuration,
+      durationUnit,
       recoveryEnabled,
       recoveryMultiplier: martingaleMultiplier,
       recoveryGroup,
@@ -416,9 +437,13 @@ export function QuickBotBuilder({
   return (
     <section
       id="quick-bot-builder"
+      data-card-tone="chart-5"
       className="space-y-4 rounded-xl border border-primary/30 bg-primary/[0.03] p-4 sm:p-5"
     >
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <header
+        data-card-tone="chart-5"
+        className="flex flex-col gap-3 rounded-xl border border-primary/25 bg-card/70 p-3 sm:flex-row sm:items-start sm:justify-between sm:p-4"
+      >
         <div className="flex items-start gap-2">
           <Bot className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
           <div>
@@ -495,26 +520,39 @@ export function QuickBotBuilder({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="quick-bot-duration">{localize('Duration (ticks)')}</Label>
-              <Input
-                id="quick-bot-duration"
-                type="number"
-                min="1"
-                max="200"
-                step="1"
-                value={durationDraft}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDurationDraft(value);
-                  const parsed = Number(value);
-                  if (value !== '' && Number.isInteger(parsed) && parsed >= 1 && parsed <= 200) {
-                    onDurationChange(parsed);
-                  }
-                  setSaveError(null);
-                  setSavedNotice(null);
-                }}
-                disabled={disabled}
-              />
+              <Label htmlFor="quick-bot-duration">{localize('Duration')}</Label>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                <Input
+                  id="quick-bot-duration"
+                  type="number"
+                  min={durationOption?.min ?? 1}
+                  max={durationOption?.max ?? 200}
+                  step="1"
+                  value={durationDraft}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDurationDraft(value);
+                    const parsed = Number(value);
+                    if (durationOption && value !== '' && Number.isInteger(parsed) &&
+                      parsed >= durationOption.min && parsed <= durationOption.max) {
+                      onDurationChange(parsed);
+                    }
+                    setSaveError(null);
+                    setSavedNotice(null);
+                  }}
+                  disabled={disabled}
+                />
+                <DurationUnitSelect
+                  durationUnit={durationUnit}
+                  durationOptions={durationOptions}
+                  onDurationUnitChange={(value) => {
+                    onDurationUnitChange(value);
+                    setSaveError(null);
+                    setSavedNotice(null);
+                  }}
+                  disabled={disabled}
+                />
+              </div>
             </div>
           </div>
 

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
+import { DurationUnitSelect } from '@/components/custom/duration-unit-select';
 import { formatAmount } from '@/lib/locale-format';
 import { getContractBarrier } from '@/lib/market-scanner';
 import type {
@@ -18,6 +19,7 @@ import type {
   ProposalInfo,
   BuyResult,
 } from '../lib/types';
+import type { DurationOption, TradeDurationUnit } from '@/lib/duration-utils';
 
 interface TradeControlsProps {
   contractMode: ContractMode;
@@ -28,6 +30,9 @@ interface TradeControlsProps {
   duration: number;
   onDurationChange: (value: number) => void;
   durationLimits: DurationLimits;
+  durationUnit: TradeDurationUnit;
+  onDurationUnitChange: (value: TradeDurationUnit) => void;
+  durationOptions: DurationOption[];
   proposal: ProposalInfo | null;
   isProposalLoading: boolean;
   onBuy: () => void;
@@ -131,6 +136,9 @@ export function TradeControls({
   duration,
   onDurationChange,
   durationLimits,
+  durationUnit,
+  onDurationUnitChange,
+  durationOptions,
   proposal,
   isProposalLoading,
   onBuy,
@@ -146,7 +154,7 @@ export function TradeControls({
 
   useEffect(() => {
     setDurationDraft(String(duration));
-  }, [duration]);
+  }, [duration, durationUnit]);
 
   useEffect(() => {
     if (buyError) {
@@ -204,31 +212,38 @@ export function TradeControls({
           <Label htmlFor="duration" className="text-xs text-muted-foreground">
             <Localize i18n_default_text="Duration" />
           </Label>
-          <Input
-            id="duration"
-            type="number"
-            value={durationDraft}
-            onChange={e => {
-              const value = e.target.value;
-              setDurationDraft(value);
-              const parsed = Number(value);
-              if (value !== '' && Number.isInteger(parsed) &&
-                parsed >= durationLimits.min && parsed <= durationLimits.max) {
-                onDurationChange(parsed);
-              }
-            }}
-            onBlur={() => {
-              if (isDurationValid) onDurationChange(parsedDuration);
-            }}
-            onKeyDown={e => {
-              if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
-            }}
-            min={durationLimits.min}
-            max={durationLimits.max}
-            step={1}
-            labelRight={localize('Ticks')}
-            disabled={isAutoTrading}
-          />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <Input
+              id="duration"
+              type="number"
+              value={durationDraft}
+              onChange={e => {
+                const value = e.target.value;
+                setDurationDraft(value);
+                const parsed = Number(value);
+                if (value !== '' && Number.isInteger(parsed) &&
+                  parsed >= durationLimits.min && parsed <= durationLimits.max) {
+                  onDurationChange(parsed);
+                }
+              }}
+              onBlur={() => {
+                if (isDurationValid) onDurationChange(parsedDuration);
+              }}
+              onKeyDown={e => {
+                if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
+              }}
+              min={durationLimits.min}
+              max={durationLimits.max}
+              step={1}
+              disabled={isAutoTrading}
+            />
+            <DurationUnitSelect
+              durationUnit={durationUnit}
+              durationOptions={durationOptions}
+              onDurationUnitChange={onDurationUnitChange}
+              disabled={isAutoTrading}
+            />
+          </div>
         </div>
       </div>
 

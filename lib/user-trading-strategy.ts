@@ -3,6 +3,7 @@ import { getLastDigit, pipSizeFromPip } from '@/lib/digit-stats';
 import { MARKET_SCAN_TICK_COUNT } from '@/lib/market-scanner';
 import type { MarketScanCandidate } from '@/lib/market-scanner';
 import type { ContractMode } from '@/lib/types';
+import type { TradeDurationUnit } from '@/lib/duration-utils';
 
 type DigitTrigger =
   | { kind: 'digit'; digit: number; description: string }
@@ -41,6 +42,7 @@ export interface SavedBotSettings {
   marketSymbol?: string | null;
   stake?: string;
   duration?: number;
+  durationUnit?: TradeDurationUnit;
   recoveryEnabled?: boolean;
   recoveryMultiplier?: string;
   recoveryGroup?: RecoveryGroupSelection;
@@ -477,6 +479,226 @@ function isWinningDigit(
   }
 }
 
+function getAutomaticTriggerKey(trigger: DigitTrigger): string {
+  switch (trigger.kind) {
+    case 'digit':
+      return `digit:${trigger.digit}`;
+    case 'sequence':
+      return `sequence:${trigger.digits.join(',')}`;
+    case 'parity-run':
+      return `parity-run:${trigger.parity}:${trigger.length}`;
+    case 'range-run':
+      return `range-run:${trigger.range}:${trigger.length}`;
+    case 'loss-run':
+      return `loss-run:${trigger.length}`;
+  }
+}
+
+interface AutomaticTriggerIndex {
+  triggersByKey: Map<string, AutomaticTriggerEntry>;
+  orderedTriggers: AutomaticTriggerEntry[];
+  sequenceLengths: number[];
+  parityLengths: number[];
+  rangeLengths: number[];
+  lossLengths: number[];
+}
+
+interface AutomaticTriggerEntry {
+  key: string;
+  trigger: DigitTrigger;
+  order: number;
+}
+
+function createAutomaticTriggerIndex(triggers: DigitTrigger[]): AutomaticTriggerIndex {
+  const triggersByKey = new Map<string, AutomaticTriggerEntry>();
+  const orderedTriggers: AutomaticTriggerEntry[] = [];
+  const sequenceLengths = new Set<number>();
+  const parityLengths = new Set<number>();
+  const rangeLengths = new Set<number>();
+  const lossLengths = new Set<number>();
+
+  for (const [order, trigger] of triggers.entries()) {
+    const key = getAutomaticTriggerKey(trigger);
+    const entry = { key, trigger, order };
+    triggersByKey.set(key, entry);
+    orderedTriggers.push(entry);
+    switch (trigger.kind) {
+      case 'sequence':
+        sequenceLengths.add(trigger.digits.length);
+        break;
+      case 'parity-run':
+        parityLengths.add(trigger.length);
+        break;
+      case 'range-run':
+        rangeLengths.add(trigger.length);
+        break;
+      case 'loss-run':
+        lossLengths.add(trigger.length);
+        break;
+    }
+  }
+
+  return {
+    triggersByKey,
+    orderedTriggers,
+    sequenceLengths: Array.from(sequenceLengths),
+    parityLengths: Array.from(parityLengths),
+    rangeLengths: Array.from(rangeLengths),
+    lossLengths: Array.from(lossLengths),
+  };
+}
+
+function getAutomaticSignalMatchCounts(
+  digits: number[],
+  triggerIndex: AutomaticTriggerIndex,
+  parityRunLengths: number[],
+  rangeRunLengths: number[]
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  triggerIndex.triggersByKey.forEach((_, key) => counts.set(key, 0));
+  const increment = (key: string) => {
+    const count = counts.get(key);
+    if (count !== undefined) counts.set(key, count + 1);
+  };
+
+  for (let outcomeIndex = 1; outcomeIndex < digits.length; outcomeIndex += 1) {
+    const previousIndex = outcomeIndex - 1;
+    const previousDigit = digits[previousIndex]!;
+    increment(`digit:${previousDigit}`);
+
+    for (const length of triggerIndex.sequenceLengths) {
+      if (outcomeIndex < length) continue;
+      const sequence = digits.slice(outcomeIndex - length, outcomeIndex).join(',');
+      increment(`sequence:${sequence}`);
+    }
+
+    const parity = previousDigit % 2 === 0 ? 'even' : 'odd';
+    for (const length of triggerIndex.parityLengths) {
+      if (parityRunLengths[previousIndex]! >= length) {
+        increment(`parity-run:${parity}:${length}`);
+      }
+    }
+
+    const range = previousDigit >= 5 ? 'high' : 'low';
+    for (const length of triggerIndex.rangeLengths) {
+      if (rangeRunLengths[previousIndex]! >= length) {
+        increment(`range-run:${range}:${length}`);
+      }
+    }
+  }
+
+  return counts;
+}
+
+function getCurrentAutomaticTriggerKeys(
+  digits: number[],
+  triggerIndex: AutomaticTriggerIndex,
+  contractOption: StrategyContractOption,
+  parityRunLengths: number[],
+  rangeRunLengths: number[]
+): Set<string> {
+  const matchingKeys = new Set<string>();
+  if (digits.length === 0) return matchingKeys;
+
+  const addIfPresent = (key: string) => {
+    if (triggerIndex.triggersByKey.has(key)) matchingKeys.add(key);
+  };
+  const lastIndex = digits.length - 1;
+  const lastDigit = digits[lastIndex]!;
+  addIfPresent(`digit:${lastDigit}`);
+
+  for (const length of triggerIndex.sequenceLengths) {
+    if (digits.length < length) continue;
+    const sequence = digits.slice(digits.length - length).join(',');
+    addIfPresent(`sequence:${sequence}`);
+  }
+
+  const parity = lastDigit % 2 === 0 ? 'even' : 'odd';
+  for (const length of triggerIndex.parityLengths) {
+    if (parityRunLengths[lastIndex]! >= length) {
+      addIfPresent(`parity-run:${parity}:${length}`);
+    }
+  }
+
+  const range = lastDigit >= 5 ? 'high' : 'low';
+  for (const length of triggerIndex.rangeLengths) {
+    if (rangeRunLengths[lastIndex]! >= length) {
+      addIfPresent(`range-run:${range}:${length}`);
+    }
+  }
+
+  let lossRunLength = 0;
+  for (let index = lastIndex; index >= 0; index -= 1) {
+    if (isWinningDigit(
+      digits[index]!,
+      contractOption.contractMode,
+      contractOption.barrier
+    )) {
+      break;
+    }
+    lossRunLength += 1;
+  }
+  for (const length of triggerIndex.lossLengths) {
+    if (lossRunLength >= length) addIfPresent(`loss-run:${length}`);
+  }
+
+  return matchingKeys;
+}
+
+function getLossRunMatchCounts(
+  digits: number[],
+  lengths: number[],
+  contractOption: StrategyContractOption
+): Map<number, number> {
+  const counts = new Map(lengths.map((length) => [length, 0]));
+  let lossRunLength = 0;
+
+  for (let outcomeIndex = 1; outcomeIndex < digits.length; outcomeIndex += 1) {
+    const previousDigit = digits[outcomeIndex - 1]!;
+    lossRunLength = isWinningDigit(
+      previousDigit,
+      contractOption.contractMode,
+      contractOption.barrier
+    )
+      ? 0
+      : lossRunLength + 1;
+    for (const length of lengths) {
+      if (lossRunLength >= length) {
+        counts.set(length, counts.get(length)! + 1);
+      }
+    }
+  }
+
+  return counts;
+}
+
+function getTriggerSignalOutcomes(
+  digits: number[],
+  trigger: DigitTrigger,
+  contractOption: StrategyContractOption
+): boolean[] {
+  const triggerLength = getTriggerLength(trigger);
+  const outcomes: boolean[] = [];
+
+  for (let outcomeIndex = triggerLength; outcomeIndex < digits.length; outcomeIndex += 1) {
+    if (triggerMatches(
+      digits.slice(outcomeIndex - triggerLength, outcomeIndex),
+      trigger,
+      contractOption
+    )) {
+      outcomes.push(
+        isWinningDigit(
+          digits[outcomeIndex]!,
+          contractOption.contractMode,
+          contractOption.barrier
+        )
+      );
+    }
+  }
+
+  return outcomes;
+}
+
 function getWilsonLowerBound(wins: number, sampleCount: number): number {
   const z = 1.6448536269514722;
   const observedRate = wins / sampleCount;
@@ -488,36 +710,94 @@ function getWilsonLowerBound(wins: number, sampleCount: number): number {
   return (center - margin) / denominator;
 }
 
-export function evaluateUserTradingStrategy(
+export async function evaluateUserTradingStrategyDetailed(
   symbol: ActiveSymbol,
   prices: number[],
   strategy: UserTradingStrategy
-): MarketScanCandidate[] {
+): Promise<{
+  candidates: MarketScanCandidate[];
+  evaluatedCandidateCount: number;
+}> {
   const predictionPrices = prices
     .filter(Number.isFinite)
     .slice(-MARKET_SCAN_TICK_COUNT);
-  if (strategy.contractOptions.length === 0) return [];
+  if (strategy.contractOptions.length === 0) {
+    return { candidates: [], evaluatedCandidateCount: 0 };
+  }
 
   const pipSize = pipSizeFromPip(symbol.pip_size);
   const digits = predictionPrices.map((price) => getLastDigit(price, pipSize));
   const triggers = strategy.automaticConditions
     ? getAutomaticTriggers(digits)
     : strategy.triggers;
+  const eligibleTriggers = triggers.filter(
+    (trigger) => digits.length >= getTriggerLength(trigger)
+  );
+  const parityRunLengths: number[] = [];
+  const rangeRunLengths: number[] = [];
+  for (let index = 0; index < digits.length; index += 1) {
+    const previousDigit = digits[index - 1];
+    parityRunLengths[index] = index > 0 &&
+      previousDigit! % 2 === digits[index]! % 2
+      ? parityRunLengths[index - 1]! + 1
+      : 1;
+    rangeRunLengths[index] = index > 0 &&
+      (previousDigit! >= 5) === (digits[index]! >= 5)
+      ? rangeRunLengths[index - 1]! + 1
+      : 1;
+  }
+  const automaticTriggerIndex = strategy.automaticConditions
+    ? createAutomaticTriggerIndex(triggers)
+    : null;
+  const automaticSignalMatchCounts = automaticTriggerIndex
+    ? getAutomaticSignalMatchCounts(
+        digits,
+        automaticTriggerIndex,
+        parityRunLengths,
+        rangeRunLengths
+      )
+    : null;
+  const eligibleAutomaticTriggers = automaticTriggerIndex?.orderedTriggers.filter(
+    ({ trigger }) => digits.length >= getTriggerLength(trigger)
+  ) ?? [];
+  const rankedNonLossTriggers = automaticSignalMatchCounts
+    ? eligibleAutomaticTriggers
+        .filter(({ trigger }) => trigger.kind !== 'loss-run')
+        .map((entry) => ({
+          ...entry,
+          signalMatches: automaticSignalMatchCounts.get(entry.key) ?? 0,
+        }))
+        .sort(
+          (left, right) =>
+            right.signalMatches - left.signalMatches ||
+            left.order - right.order
+        )
+    : [];
   const candidates: MarketScanCandidate[] = [];
+  let evaluatedCandidateCount = 0;
   const addCandidate = (
     contractOption: StrategyContractOption,
     triggerDescription: string,
     ruleMatched: boolean,
     signalOutcomes: boolean[],
-    baselineOutcomes: boolean[]
+    baselineOutcomes: boolean[],
+    baselineWins: number,
+    baselinePredictedWinRate: number,
+    baselineEstimatedWinRate: number
   ) => {
-    const outcomes = ruleMatched && signalOutcomes.length > 0
-      ? signalOutcomes
-      : baselineOutcomes.length > 0
-        ? baselineOutcomes
-        : signalOutcomes;
-    const wins = outcomes.filter(Boolean).length;
-    const predictedWinRate = (wins + 1) / (outcomes.length + 2);
+    const useSignalOutcomes = ruleMatched && signalOutcomes.length > 0;
+    const useBaselineOutcomes = !useSignalOutcomes && baselineOutcomes.length > 0;
+    const outcomeCount = useSignalOutcomes
+      ? signalOutcomes.length
+      : useBaselineOutcomes
+        ? baselineOutcomes.length
+        : signalOutcomes.length;
+    const wins = useSignalOutcomes || !useBaselineOutcomes
+      ? signalOutcomes.reduce((total, won) => total + Number(won), 0)
+      : baselineWins;
+    const predictedWinRate = useBaselineOutcomes
+      ? baselinePredictedWinRate
+      : (wins + 1) / (outcomeCount + 2);
     candidates.push({
       symbol,
       contractMode: contractOption.contractMode,
@@ -527,9 +807,11 @@ export function evaluateUserTradingStrategy(
       signalOutcomes,
       baselineOutcomes,
       predictedWinRate,
-      estimatedWinRate: outcomes.length > 0
-        ? getWilsonLowerBound(wins, outcomes.length)
-        : predictedWinRate,
+      estimatedWinRate: useBaselineOutcomes
+        ? baselineEstimatedWinRate
+        : outcomeCount > 0
+          ? getWilsonLowerBound(wins, outcomeCount)
+          : predictedWinRate,
       ruleMatched,
       sampleCount: predictionPrices.length,
       triggerMatches: signalOutcomes.length,
@@ -541,41 +823,154 @@ export function evaluateUserTradingStrategy(
   };
 
   for (const contractOption of strategy.contractOptions) {
+    await new Promise<void>((resume) => setTimeout(resume, 0));
     const baselineOutcomes = digits.slice(1).map((digit) =>
       isWinningDigit(digit, contractOption.contractMode, contractOption.barrier)
     );
-    for (const trigger of triggers) {
-      const triggerLength = getTriggerLength(trigger);
-      const minimumWindow = triggerLength;
-      if (digits.length < minimumWindow) continue;
+    const baselineWins = baselineOutcomes.reduce(
+      (total, won) => total + Number(won),
+      0
+    );
+    const baselinePredictedWinRate =
+      (baselineWins + 1) / (baselineOutcomes.length + 2);
+    const baselineEstimatedWinRate = baselineOutcomes.length > 0
+      ? getWilsonLowerBound(baselineWins, baselineOutcomes.length)
+      : baselinePredictedWinRate;
+    let bestHistoricalFallback: {
+      trigger: DigitTrigger;
+      triggerMatches: number;
+      order: number;
+    } | null = null;
+    evaluatedCandidateCount += eligibleTriggers.length;
 
-      const matchesAt = (endIndex: number) =>
-        triggerMatches(
-          digits.slice(endIndex - triggerLength, endIndex),
+    if (automaticTriggerIndex && automaticSignalMatchCounts) {
+      const currentTriggerKeys = getCurrentAutomaticTriggerKeys(
+        digits,
+        automaticTriggerIndex,
+        contractOption,
+        parityRunLengths,
+        rangeRunLengths
+      );
+      const lossRunMatchCounts = getLossRunMatchCounts(
+        digits,
+        automaticTriggerIndex.lossLengths,
+        contractOption
+      );
+
+      const currentTriggers = Array.from(currentTriggerKeys, (key) =>
+        automaticTriggerIndex.triggersByKey.get(key)
+      )
+        .filter((entry): entry is AutomaticTriggerEntry =>
+          entry !== undefined && digits.length >= getTriggerLength(entry.trigger)
+        )
+        .sort((left, right) => left.order - right.order);
+      for (const { trigger } of currentTriggers) {
+        addCandidate(
+          contractOption,
+          trigger.description,
+          true,
+          getTriggerSignalOutcomes(digits, trigger, contractOption),
+          baselineOutcomes,
+          baselineWins,
+          baselinePredictedWinRate,
+          baselineEstimatedWinRate
+        );
+      }
+
+      const bestNonLossTrigger = rankedNonLossTriggers.find(
+        ({ key }) => !currentTriggerKeys.has(key)
+      );
+      if (bestNonLossTrigger) {
+        bestHistoricalFallback = {
+          trigger: bestNonLossTrigger.trigger,
+          triggerMatches: bestNonLossTrigger.signalMatches,
+          order: bestNonLossTrigger.order,
+        };
+      }
+      for (const entry of eligibleAutomaticTriggers) {
+        if (
+          entry.trigger.kind !== 'loss-run' ||
+          currentTriggerKeys.has(entry.key)
+        ) {
+          continue;
+        }
+        const signalMatchCount =
+          lossRunMatchCounts.get(entry.trigger.length) ?? 0;
+        if (
+          !bestHistoricalFallback ||
+          signalMatchCount > bestHistoricalFallback.triggerMatches ||
+          (
+            signalMatchCount === bestHistoricalFallback.triggerMatches &&
+            entry.order < bestHistoricalFallback.order
+          )
+        ) {
+          bestHistoricalFallback = {
+            trigger: entry.trigger,
+            triggerMatches: signalMatchCount,
+            order: entry.order,
+          };
+        }
+      }
+    } else {
+      for (const [order, trigger] of eligibleTriggers.entries()) {
+        const triggerLength = getTriggerLength(trigger);
+        const ruleMatched = triggerMatches(
+          digits.slice(digits.length - triggerLength),
           trigger,
           contractOption
         );
-      const ruleMatched = matchesAt(digits.length);
-      const signalOutcomes: boolean[] = [];
+        const signalOutcomes = getTriggerSignalOutcomes(digits, trigger, contractOption);
 
-      for (let outcomeIndex = minimumWindow; outcomeIndex < digits.length; outcomeIndex += 1) {
-        const won = isWinningDigit(
-          digits[outcomeIndex]!,
-          contractOption.contractMode,
-          contractOption.barrier
-        );
-        if (matchesAt(outcomeIndex)) signalOutcomes.push(won);
+        if (ruleMatched) {
+          addCandidate(
+            contractOption,
+            trigger.description,
+            true,
+            signalOutcomes,
+            baselineOutcomes,
+            baselineWins,
+            baselinePredictedWinRate,
+            baselineEstimatedWinRate
+          );
+        } else if (
+          !bestHistoricalFallback ||
+          signalOutcomes.length > bestHistoricalFallback.triggerMatches
+        ) {
+          bestHistoricalFallback = {
+            trigger,
+            triggerMatches: signalOutcomes.length,
+            order,
+          };
+        }
       }
+    }
 
+    if (bestHistoricalFallback) {
+      const signalOutcomes = getTriggerSignalOutcomes(
+        digits,
+        bestHistoricalFallback.trigger,
+        contractOption
+      );
       addCandidate(
         contractOption,
-        trigger.description,
-        ruleMatched,
+        bestHistoricalFallback.trigger.description,
+        false,
         signalOutcomes,
-        baselineOutcomes
+        baselineOutcomes,
+        baselineWins,
+        baselinePredictedWinRate,
+        baselineEstimatedWinRate
       );
     }
   }
 
-  return candidates;
+  return { candidates, evaluatedCandidateCount };
+}
+
+export async function evaluateUserTradingStrategy(
+  symbol: ActiveSymbol,
+  prices: number[],
+  strategy: UserTradingStrategy
+): Promise<MarketScanCandidate[]> {
+  return (await evaluateUserTradingStrategyDetailed(symbol, prices, strategy)).candidates;
 }

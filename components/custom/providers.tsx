@@ -5,16 +5,21 @@ import { ThemeProvider, useTheme } from 'next-themes';
 import { APPEARANCE_THEME_NAMES, type AppearanceThemeName } from '@/lib/appearance-themes';
 
 const LEGACY_THEME_MAP: Record<string, AppearanceThemeName> = {
-  light: 'aurora-dream',
-  dark: 'midnight-eclipse',
-  aurora: 'aurora-dream',
-  ocean: 'ice-phantom',
-  sunset: 'crimson-storm',
-  forest: 'cyber-matrix',
-  amethyst: 'royal-galaxy',
+  aurora: 'dark',
+  ocean: 'dark',
+  sunset: 'dark',
+  forest: 'dark',
+  amethyst: 'dark',
+  'quantum-neon': 'dark',
+  'royal-gold': 'dark',
+  'midnight-eclipse': 'dark',
+  'crimson-storm': 'dark',
+  'aurora-dream': 'dark',
+  'neon-samurai': 'dark',
+  'ice-phantom': 'dark',
+  'royal-galaxy': 'dark',
+  'cyber-matrix': 'dark',
 };
-
-const LEGACY_THEME_NAMES = Object.keys(LEGACY_THEME_MAP);
 
 function MigrateThemePreference() {
   const { theme, setTheme } = useTheme();
@@ -23,10 +28,11 @@ function MigrateThemePreference() {
     if (!theme) return;
     const migratedTheme = LEGACY_THEME_MAP[theme];
     if (migratedTheme) {
+      document.documentElement.classList.remove(theme);
       setTheme(migratedTheme);
     } else if (!APPEARANCE_THEME_NAMES.some((name) => name === theme)) {
       document.documentElement.classList.remove(theme);
-      setTheme('aurora-dream');
+      setTheme('light');
     }
   }, [setTheme, theme]);
 
@@ -37,8 +43,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider
       attribute="class"
-      defaultTheme="aurora-dream"
-      themes={[...APPEARANCE_THEME_NAMES, ...LEGACY_THEME_NAMES]}
+      defaultTheme="light"
+      themes={[...APPEARANCE_THEME_NAMES]}
       enableSystem={false}
       disableTransitionOnChange
     >

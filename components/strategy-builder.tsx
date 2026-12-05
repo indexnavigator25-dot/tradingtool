@@ -11,6 +11,8 @@ import {
 import type { SavedBotSettings, StrategyCompilation } from '@/lib/user-trading-strategy';
 import type { RecoveryGroupSelection } from '@/lib/user-trading-strategy';
 import { TRADING_DEFAULTS } from '@/lib/trading-defaults';
+import { getDurationUnitLabels } from '@/lib/duration-utils';
+import type { TradeDurationUnit } from '@/lib/duration-utils';
 
 const SAVED_BOTS_STORAGE_KEY = 'factorpulse:saved-bots:v1';
 
@@ -22,6 +24,7 @@ export interface SavedBot {
   marketSymbol?: string | null;
   stake?: string;
   duration?: number;
+  durationUnit?: TradeDurationUnit;
   recoveryEnabled?: boolean;
   recoveryMultiplier?: string;
   recoveryGroup?: RecoveryGroupSelection;
@@ -59,6 +62,8 @@ function isSavedBot(value: unknown): value is SavedBot {
       (typeof value.stake === 'string' && Number.isFinite(Number(value.stake)) && Number(value.stake) > 0)) &&
     (!('duration' in value) ||
       (typeof value.duration === 'number' && Number.isInteger(value.duration) && value.duration > 0)) &&
+    (!('durationUnit' in value) ||
+      value.durationUnit === 't' || value.durationUnit === 's' || value.durationUnit === 'm') &&
     (!('recoveryEnabled' in value) || typeof value.recoveryEnabled === 'boolean') &&
     (!('recoveryGroup' in value) ||
       (typeof value.recoveryGroup === 'string' &&
@@ -359,7 +364,7 @@ export function SavedBotsPanel({
   const { localize, locale } = useAppTranslations();
 
   return (
-    <section className="space-y-4 rounded-xl border border-border/80 bg-background/70 p-4 sm:p-5">
+    <section data-card-tone="chart-4" className="space-y-4 rounded-xl border border-border/80 bg-background/70 p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-foreground">{localize('Saved bots')}</h3>
@@ -408,6 +413,7 @@ export function SavedBotsPanel({
             return (
               <li
                 key={bot.id}
+                data-card-tone="chart-4"
                 className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
@@ -417,9 +423,12 @@ export function SavedBotsPanel({
                   </p>
                   {(bot.stake || bot.duration || bot.takeProfit || bot.stopLoss) && (
                     <p className="mt-1 text-[10px] text-muted-foreground">
-                      {localize('Markets: all open continuous indices · Stake: {{stake}} USD · Duration: {{duration}} ticks', {
+                      {localize('Markets: all open continuous indices · Stake: {{stake}} USD · Duration: {{duration}} {{unit}}', {
                         stake: bot.stake ?? TRADING_DEFAULTS.stake,
                         duration: bot.duration ?? TRADING_DEFAULTS.duration,
+                        unit: getDurationUnitLabels(localize)[
+                          bot.durationUnit ?? TRADING_DEFAULTS.durationUnit
+                        ],
                       })}
                       {bot.takeProfit && ` · ${localize('TP: {{value}} USD', { value: bot.takeProfit })}`}
                       {bot.stopLoss && ` · ${localize('SL: {{value}} USD', { value: bot.stopLoss })}`}

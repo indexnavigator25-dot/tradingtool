@@ -4,177 +4,108 @@
 
 @layer base {
   :root {
-    --radius: 0.5rem;
-    
-    /* Light mode colors from Figma tokens */
-    --primary: 194 126 36;
-    --accent: 246 247 248;
-    --background: 255 255 255;
-    --border: 229 229 229;
-    --card: 255 255 255;
-    --card-foreground: 10 10 10;
-    --destructive: 230 25 14 / 0.7200000286102295;
-    --destructive-foreground: 254 252 252;
-    --accent-foreground: 17 20 27;
-    --foreground: 10 10 10;
-    --input: 0 0 0 / 0.07999999821186066;
-    --muted: 245 245 245;
-    --popover: 255 255 255;
-    --popover-foreground: 10 10 10;
+    color-scheme: light;
+    --radius: 1rem;
+    --background: 236 239 251;
+    --foreground: 35 38 62;
+    --card: 224 221 248;
+    --card-foreground: 35 38 62;
+    --popover: 237 240 250;
+    --popover-foreground: 35 38 62;
+    --primary: 97 64 255;
     --primary-foreground: 255 255 255;
-    --ring: 163 163 163;
-    --secondary: 255 255 255;
-    --secondary-foreground: 0 0 0;
-    --muted-foreground: 115 115 115;
-    --chart-1: 234 88 12;
-    --chart-2: 13 148 136;
-    --chart-3: 22 78 99;
-    --chart-4: 251 191 36;
-    --chart-5: 245 158 11;
-    --buy-background: 0 195 144;
+    --secondary: 220 227 250;
+    --secondary-foreground: 42 47 77;
+    --muted: 224 229 244;
+    --muted-foreground: 85 94 122;
+    --accent: 230 220 255;
+    --accent-foreground: 76 42 164;
+    --border: 198 201 227;
+    --input: 127 119 177 / 0.42;
+    --ring: 97 64 255;
+    --destructive: 210 42 88;
+    --destructive-foreground: 255 255 255;
+    --chart-1: 102 70 245;
+    --chart-2: 0 157 183;
+    --chart-3: 235 135 38;
+    --chart-4: 42 125 238;
+    --chart-5: 215 55 133;
+    --buy-background: 0 157 103;
     --buy-foreground: 255 255 255;
-    --sell-background: 222 0 64;
+    --sell-background: 220 49 81;
     --sell-foreground: 255 255 255;
-    --button-black: 0 0 0;
+    --button-black: 31 27 52;
     --button-black-foreground: 255 255 255;
     --button-white: 255 255 255;
-    --button-white-foreground: 0 0 0;
-    --alpha-10: 255 255 255 / 0.8999999761581421;
-    --alpha-20: 255 255 255 / 0.800000011920929;
-    --alpha-30: 255 255 255 / 0.699999988079071;
-    --alpha-40: 255 255 255 / 0.6000000238418579;
-    --alpha-50: 255 255 255 / 0.5;
-    --alpha-60: 255 255 255 / 0.4000000059604645;
-    --alpha-70: 255 255 255 / 0.30000001192092896;
-    --alpha-80: 255 255 255 / 0.20000000298023224;
-    --alpha-90: 255 255 255 / 0.10000000149011612;
-    --ring-offset: 255 255 255;
-    --alpha-5: 255 255 255 / 0.949999988079071;
-    --outline: 163 163 163 / 0.5;
-    --dark:input: 255 255 255 / 0;
-    --destructive-20: 220 38 38 / 0.20000000298023224;
-    --destructive-40: 220 38 38 / 0.4000000059604645;
-    --outline-10: 163 163 163 / 0.10000000149011612;
-    --blue-500: 59 130 246;
-    --buy-20: 0 195 144 / 0.20000000298023224;
-    --sell-20: 222 0 64 / 0.20000000298023224;
-    --section-message: 147 197 253 / 0.1599999964237213;
-    --border-focus: 0 0 0;
-    --border-focus-destructive: 196 0 0;
-    --button-blackwhite: 0 0 0;
+    --button-white-foreground: 31 27 52;
+    --button-blackwhite: 31 27 52;
     --button-blackwhite-foreground: 255 255 255;
+    --alpha-5: 255 255 255 / 0.95;
+    --alpha-10: 255 255 255 / 0.9;
+    --alpha-20: 255 255 255 / 0.8;
+    --alpha-30: 255 255 255 / 0.7;
+    --alpha-40: 255 255 255 / 0.6;
+    --alpha-50: 255 255 255 / 0.5;
+    --alpha-60: 255 255 255 / 0.4;
+    --alpha-70: 255 255 255 / 0.3;
+    --alpha-80: 255 255 255 / 0.2;
+    --alpha-90: 255 255 255 / 0.1;
+    --ring-offset: 236 239 251;
+    --outline: 97 64 255 / 0.5;
+    --outline-10: 97 64 255 / 0.14;
+    --dark-input: 0 0 0 / 0.08;
+    --destructive-20: 210 42 88 / 0.2;
+    --destructive-40: 210 42 88 / 0.4;
+    --blue-500: 59 130 246;
+    --buy-20: 0 157 103 / 0.22;
+    --sell-20: 220 49 81 / 0.22;
+    --section-message: 97 64 255 / 0.14;
+    --border-focus: 51 65 85;
+    --border-focus-destructive: 196 0 0;
     --checkmark-foreground: 255 255 255;
-    --checkmark: 10 10 10;
-  }
-
-  :root {
-    color-scheme: dark;
-    --background: 7 17 31;
-    --foreground: 228 246 255;
-    --card: 12 28 45;
-    --card-foreground: 228 246 255;
-    --popover: 10 24 40;
-    --popover-foreground: 228 246 255;
-    --primary: 72 220 205;
-    --primary-foreground: 4 25 37;
-    --secondary: 17 39 56;
-    --secondary-foreground: 223 242 255;
-    --muted: 19 39 55;
-    --muted-foreground: 150 178 198;
-    --accent: 23 50 68;
-    --accent-foreground: 117 235 220;
-    --border: 39 75 98;
-    --input: 72 220 205 / 0.2;
-    --ring: 72 220 205;
-    --chart-1: 72 220 205;
-    --chart-2: 81 141 255;
-    --chart-3: 181 121 255;
-    --chart-4: 248 202 88;
-    --chart-5: 255 118 166;
-    --buy-background: 45 212 160;
-    --buy-foreground: 4 29 33;
-    --sell-background: 251 113 133;
-    --sell-foreground: 35 10 20;
+    --checkmark: 35 38 62;
+    --surface-raised: 8px 8px 18px rgb(151 155 190 / 0.48), -8px -8px 18px rgb(255 255 255 / 0.92);
+    --surface-inset: inset 5px 5px 10px rgb(167 170 200 / 0.42), inset -5px -5px 10px rgb(255 255 255 / 0.86);
   }
 
   .dark {
-    --primary: 242 161 55;
-    --accent-foreground: 248 196 105;
-    --background: 25 15 13;
-    --border: 126 86 48 / 0.78;
-    --card: 8 24 31;
-    --accent: 25 38 49;
-    --card-foreground: 241 242 236;
-    --destructive: 230 25 14 / 0.7200000286102295;
-    --destructive-foreground: 254 252 252;
-    --foreground: 237 239 231;
-    --input: 236 176 78 / 0.18;
-    --muted: 18 31 39;
-    --popover: 8 24 31;
-    --popover-foreground: 241 242 236;
-    --primary-foreground: 29 20 13;
-    --ring: 242 161 55;
-    --secondary: 19 39 48;
-    --secondary-foreground: 240 242 237;
-    --muted-foreground: 148 164 170;
-    --chart-1: 245 158 11;
-    --chart-2: 13 148 136;
-    --chart-3: 168 85 247;
-    --chart-4: 239 68 68;
-    --chart-5: 59 130 246;
+    color-scheme: dark;
+    --radius: 1.15rem;
+    --background: 25 18 42;
+    --foreground: 247 242 255;
+    --card: 51 36 82;
+    --card-foreground: 247 242 255;
+    --popover: 41 30 67;
+    --popover-foreground: 247 242 255;
+    --primary: 185 137 255;
+    --primary-foreground: 30 18 49;
+    --secondary: 49 38 74;
+    --secondary-foreground: 240 232 255;
+    --muted: 43 33 65;
+    --muted-foreground: 185 174 211;
+    --accent: 72 43 93;
+    --accent-foreground: 236 190 255;
+    --border: 82 62 112;
+    --input: 189 144 255 / 0.35;
+    --ring: 185 137 255;
+    --destructive: 255 100 130;
+    --destructive-foreground: 255 255 255;
+    --chart-1: 185 137 255;
+    --chart-2: 44 227 201;
+    --chart-3: 255 183 77;
+    --chart-4: 79 156 255;
+    --chart-5: 255 97 179;
+    --buy-background: 40 220 158;
+    --buy-foreground: 15 42 35;
+    --sell-background: 255 91 127;
+    --sell-foreground: 61 10 30;
     --button-black: 0 0 0;
     --button-black-foreground: 255 255 255;
     --button-white: 255 255 255;
     --button-white-foreground: 0 0 0;
-    --alpha-10: 0 0 0 / 0.8999999761581421;
-    --alpha-20: 0 0 0 / 0.800000011920929;
-    --alpha-30: 0 0 0 / 0.699999988079071;
-    --alpha-40: 0 0 0 / 0.6000000238418579;
-    --alpha-50: 0 0 0 / 0.5;
-    --alpha-60: 0 0 0 / 0.4000000059604645;
-    --alpha-70: 0 0 0 / 0.30000001192092896;
-    --alpha-80: 0 0 0 / 0.20000000298023224;
-    --alpha-90: 0 0 0 / 0.10000000149011612;
-    --ring-offset: 25 15 13;
-    --alpha-5: 0 0 0 / 0.949999988079071;
-    --outline: 115 115 115 / 0.5;
-    --dark:input: 0 0 0 / 0.07999999821186066;
-    --destructive-20: 248 113 113 / 0.4000000059604645;
-    --destructive-40: 248 113 113 / 0.6000000238418579;
-    --outline-10: 115 115 115 / 0.20000000298023224;
-    --blue-500: 37 99 235;
-    --buy-20: 0 195 144 / 0.4000000059604645;
-    --sell-20: 222 0 64 / 0.4000000059604645;
-    --section-message: 30 64 175 / 0.8399999737739563;
-    --border-focus: 255 255 255;
-    --border-focus-destructive: 255 77 77;
     --button-blackwhite: 255 255 255;
     --button-blackwhite-foreground: 0 0 0;
-    --checkmark-foreground: 25 15 13;
-    --checkmark: 255 255 255;
-  }
-
-  .aurora,
-  .ocean,
-  .sunset,
-  .forest,
-  .amethyst,
-  .quantum-neon,
-  .royal-gold,
-  .midnight-eclipse,
-  .crimson-storm,
-  .aurora-dream,
-  .neon-samurai,
-  .ice-phantom,
-  .royal-galaxy,
-  .cyber-matrix {
-    color-scheme: dark;
-    --destructive: 248 113 113 / 0.78;
-    --destructive-foreground: 255 255 255;
-    --button-black: 0 0 0;
-    --button-black-foreground: 255 255 255;
-    --button-white: 255 255 255;
-    --button-white-foreground: 0 0 0;
+    --alpha-5: 0 0 0 / 0.95;
     --alpha-10: 0 0 0 / 0.9;
     --alpha-20: 0 0 0 / 0.8;
     --alpha-30: 0 0 0 / 0.7;
@@ -184,443 +115,77 @@
     --alpha-70: 0 0 0 / 0.3;
     --alpha-80: 0 0 0 / 0.2;
     --alpha-90: 0 0 0 / 0.1;
-    --alpha-5: 0 0 0 / 0.95;
-    --ring-offset: var(--background);
-    --dark\:input: 0 0 0 / 0.08;
+    --ring-offset: 25 18 42;
+    --outline: 185 137 255 / 0.52;
+    --outline-10: 185 137 255 / 0.16;
+    --dark-input: 0 0 0 / 0.16;
+    --destructive-20: 255 100 130 / 0.26;
+    --destructive-40: 255 100 130 / 0.48;
+    --blue-500: 96 165 250;
+    --buy-20: 40 220 158 / 0.28;
+    --sell-20: 255 91 127 / 0.28;
+    --section-message: 144 93 255 / 0.24;
     --border-focus: 255 255 255;
     --border-focus-destructive: 255 77 77;
-    --button-blackwhite: 255 255 255;
-    --button-blackwhite-foreground: 0 0 0;
-    --buy-background: 45 212 160;
-    --buy-foreground: 4 29 33;
-    --sell-background: 251 113 133;
-    --sell-foreground: 35 10 20;
-    --buy-20: 45 212 160 / 0.32;
-    --sell-20: 251 113 133 / 0.32;
-    --chart-1: var(--primary);
-    --chart-2: 96 165 250;
-    --chart-3: 192 132 252;
-    --chart-4: 250 204 21;
-    --chart-5: 251 113 133;
-    --section-message: 14 116 144 / 0.3;
-    --blue-500: 56 189 248;
-    --outline: var(--primary) / 0.45;
-    --outline-10: var(--primary) / 0.12;
-    --destructive-20: 248 113 113 / 0.25;
-    --destructive-40: 248 113 113 / 0.45;
-    --checkmark-foreground: var(--background);
+    --checkmark-foreground: 25 18 42;
     --checkmark: 255 255 255;
-    --checkmark-foreground: var(--background);
-    --checkmark: 255 255 255;
+    --surface-raised: 9px 9px 18px rgb(11 7 22 / 0.68), -7px -7px 16px rgb(69 51 96 / 0.5), inset 1px 1px 1px rgb(255 255 255 / 0.055);
+    --surface-inset: inset 5px 5px 10px rgb(11 7 22 / 0.6), inset -4px -4px 9px rgb(74 54 103 / 0.44);
   }
 
-  .aurora {
-    --background: 8 20 31;
-    --foreground: 226 248 246;
-    --card: 13 32 48;
-    --card-foreground: 226 248 246;
-    --popover: 11 27 42;
-    --popover-foreground: 226 248 246;
-    --primary: 79 224 196;
-    --primary-foreground: 4 29 33;
-    --secondary: 18 42 57;
-    --secondary-foreground: 219 246 242;
-    --muted: 20 43 56;
-    --muted-foreground: 145 179 188;
-    --accent: 21 54 68;
-    --accent-foreground: 124 241 213;
-    --border: 38 86 98;
-    --input: 79 224 196 / 0.2;
-    --ring: 79 224 196;
-    --chart-1: 79 224 196;
-    --chart-2: 96 165 250;
-    --chart-3: 192 132 252;
-    --chart-4: 250 204 21;
-    --chart-5: 251 113 133;
-    --buy-background: 45 212 160;
-    --buy-foreground: 4 29 33;
-    --sell-background: 251 113 133;
-    --sell-foreground: 35 10 20;
-    --buy-20: 45 212 160 / 0.32;
-    --sell-20: 251 113 133 / 0.32;
-    --section-message: 14 116 144 / 0.3;
-    --blue-500: 56 189 248;
-    --outline: 79 224 196 / 0.45;
-    --outline-10: 79 224 196 / 0.12;
-    --destructive-20: 248 113 113 / 0.25;
-    --destructive-40: 248 113 113 / 0.45;
-  }
-
-  .ocean {
-    --background: 9 19 43;
-    --foreground: 232 241 255;
-    --card: 15 31 63;
-    --card-foreground: 232 241 255;
-    --popover: 12 27 55;
-    --popover-foreground: 232 241 255;
-    --primary: 94 165 255;
-    --primary-foreground: 7 22 46;
-    --secondary: 19 39 69;
-    --secondary-foreground: 224 236 255;
-    --muted: 20 38 66;
-    --muted-foreground: 153 177 210;
-    --accent: 23 48 81;
-    --accent-foreground: 145 200 255;
-    --border: 39 74 119;
-    --input: 94 165 255 / 0.2;
-    --ring: 94 165 255;
-    --chart-1: 94 165 255;
-    --chart-2: 45 212 191;
-    --chart-3: 167 139 250;
-    --chart-4: 251 191 36;
-    --chart-5: 251 113 133;
-    --buy-background: 45 212 191;
-    --buy-foreground: 5 31 41;
-    --sell-background: 251 113 133;
-    --sell-foreground: 42 9 23;
-    --buy-20: 45 212 191 / 0.32;
-    --sell-20: 251 113 133 / 0.32;
-    --section-message: 37 99 235 / 0.3;
-    --blue-500: 96 165 250;
-    --outline: 94 165 255 / 0.45;
-    --outline-10: 94 165 255 / 0.12;
-    --destructive-20: 248 113 113 / 0.25;
-    --destructive-40: 248 113 113 / 0.45;
-  }
-
-  .sunset {
-    --background: 34 15 38;
-    --foreground: 255 237 231;
-    --card: 51 24 48;
-    --card-foreground: 255 237 231;
-    --popover: 44 20 44;
-    --popover-foreground: 255 237 231;
-    --primary: 255 119 95;
-    --primary-foreground: 52 15 28;
-    --secondary: 67 31 57;
-    --secondary-foreground: 255 228 214;
-    --muted: 60 31 52;
-    --muted-foreground: 205 156 168;
-    --accent: 76 34 57;
-    --accent-foreground: 255 174 133;
-    --border: 115 56 74;
-    --input: 255 119 95 / 0.2;
-    --ring: 255 145 109;
-    --chart-1: 255 119 95;
-    --chart-2: 255 190 92;
-    --chart-3: 231 111 189;
-    --chart-4: 129 140 248;
-    --chart-5: 74 222 190;
-    --buy-background: 74 222 190;
-    --buy-foreground: 12 39 35;
-    --sell-background: 255 105 121;
-    --sell-foreground: 48 11 27;
-    --buy-20: 74 222 190 / 0.32;
-    --sell-20: 255 105 121 / 0.32;
-    --section-message: 190 24 93 / 0.3;
-    --blue-500: 129 140 248;
-    --outline: 255 145 109 / 0.45;
-    --outline-10: 255 145 109 / 0.12;
-    --destructive-20: 251 113 133 / 0.25;
-    --destructive-40: 251 113 133 / 0.45;
-  }
-
-  .forest {
-    --background: 10 29 26;
-    --foreground: 232 248 237;
-    --card: 15 43 37;
-    --card-foreground: 232 248 237;
-    --popover: 13 36 32;
-    --popover-foreground: 232 248 237;
-    --primary: 104 220 157;
-    --primary-foreground: 8 35 25;
-    --secondary: 20 52 43;
-    --secondary-foreground: 225 246 230;
-    --muted: 22 47 39;
-    --muted-foreground: 153 187 162;
-    --accent: 27 63 48;
-    --accent-foreground: 155 235 173;
-    --border: 48 91 64;
-    --input: 104 220 157 / 0.2;
-    --ring: 104 220 157;
-    --chart-1: 104 220 157;
-    --chart-2: 45 212 191;
-    --chart-3: 250 204 21;
-    --chart-4: 96 165 250;
-    --chart-5: 251 113 133;
-    --buy-background: 104 220 157;
-    --buy-foreground: 8 35 25;
-    --sell-background: 251 113 133;
-    --sell-foreground: 42 9 23;
-    --buy-20: 104 220 157 / 0.32;
-    --sell-20: 251 113 133 / 0.32;
-    --section-message: 21 128 61 / 0.3;
-    --blue-500: 96 165 250;
-    --outline: 104 220 157 / 0.45;
-    --outline-10: 104 220 157 / 0.12;
-    --destructive-20: 248 113 113 / 0.25;
-    --destructive-40: 248 113 113 / 0.45;
-  }
-
-  .amethyst {
-    --background: 22 17 42;
-    --foreground: 244 238 255;
-    --card: 36 27 61;
-    --card-foreground: 244 238 255;
-    --popover: 30 23 52;
-    --popover-foreground: 244 238 255;
-    --primary: 185 145 255;
-    --primary-foreground: 32 17 60;
-    --secondary: 48 37 76;
-    --secondary-foreground: 238 230 255;
-    --muted: 44 35 68;
-    --muted-foreground: 180 167 211;
-    --accent: 54 43 82;
-    --accent-foreground: 208 178 255;
-    --border: 86 72 125;
-    --input: 185 145 255 / 0.2;
-    --ring: 185 145 255;
-    --chart-1: 185 145 255;
-    --chart-2: 244 114 182;
-    --chart-3: 96 165 250;
-    --chart-4: 45 212 191;
-    --chart-5: 250 204 21;
-    --buy-background: 45 212 191;
-    --buy-foreground: 8 35 38;
-    --sell-background: 244 114 182;
-    --sell-foreground: 46 12 35;
-    --buy-20: 45 212 191 / 0.32;
-    --sell-20: 244 114 182 / 0.32;
-    --section-message: 124 58 237 / 0.3;
-    --blue-500: 129 140 248;
-    --outline: 185 145 255 / 0.45;
-    --outline-10: 185 145 255 / 0.12;
-    --destructive-20: 248 113 113 / 0.25;
-    --destructive-40: 248 113 113 / 0.45;
-  }
-
-  .quantum-neon {
-    --background: 8 5 22;
-    --foreground: 246 230 255;
-    --card: 19 10 39;
-    --card-foreground: 246 230 255;
-    --popover: 13 7 30;
-    --popover-foreground: 246 230 255;
-    --primary: 203 71 255;
-    --primary-foreground: 27 5 38;
-    --secondary: 34 14 62;
-    --secondary-foreground: 237 215 255;
-    --muted: 30 17 52;
-    --muted-foreground: 187 159 213;
-    --accent: 49 19 82;
-    --accent-foreground: 225 146 255;
-    --border: 91 45 130;
-    --input: 203 71 255 / 0.22;
-    --ring: 203 71 255;
-    --chart-2: 104 102 255;
-    --chart-3: 255 74 226;
-    --chart-4: 80 234 255;
-    --chart-5: 255 183 74;
-  }
-
-  .royal-gold {
-    --background: 15 11 7;
-    --foreground: 255 242 205;
-    --card: 28 19 9;
-    --card-foreground: 255 242 205;
-    --popover: 22 15 8;
-    --popover-foreground: 255 242 205;
-    --primary: 245 190 66;
-    --primary-foreground: 37 23 3;
-    --secondary: 48 34 15;
-    --secondary-foreground: 255 235 184;
-    --muted: 39 29 16;
-    --muted-foreground: 195 171 122;
-    --accent: 63 44 17;
-    --accent-foreground: 255 211 104;
-    --border: 111 79 31;
-    --input: 245 190 66 / 0.2;
-    --ring: 245 190 66;
-    --chart-2: 255 220 112;
-    --chart-3: 214 143 50;
-    --chart-4: 117 198 146;
-    --chart-5: 232 107 83;
-  }
-
-  .midnight-eclipse {
-    --background: 5 12 25;
-    --foreground: 226 240 255;
-    --card: 10 24 44;
-    --card-foreground: 226 240 255;
-    --popover: 8 19 37;
-    --popover-foreground: 226 240 255;
-    --primary: 112 186 255;
-    --primary-foreground: 5 24 48;
-    --secondary: 17 36 62;
-    --secondary-foreground: 220 238 255;
-    --muted: 18 34 55;
-    --muted-foreground: 149 177 208;
-    --accent: 24 49 80;
-    --accent-foreground: 148 207 255;
-    --border: 42 79 119;
-    --input: 112 186 255 / 0.2;
-    --ring: 112 186 255;
-    --chart-2: 58 142 246;
-    --chart-3: 117 221 255;
-    --chart-4: 183 152 255;
-    --chart-5: 255 198 110;
-  }
-
-  .crimson-storm {
-    --background: 20 5 9;
-    --foreground: 255 232 235;
-    --card: 36 11 18;
-    --card-foreground: 255 232 235;
-    --popover: 28 8 14;
-    --popover-foreground: 255 232 235;
-    --primary: 255 55 74;
-    --primary-foreground: 48 4 11;
-    --secondary: 57 15 25;
-    --secondary-foreground: 255 224 228;
-    --muted: 47 15 23;
-    --muted-foreground: 207 151 161;
-    --accent: 73 18 30;
-    --accent-foreground: 255 121 133;
-    --border: 120 41 54;
-    --input: 255 55 74 / 0.2;
-    --ring: 255 55 74;
-    --chart-2: 255 126 86;
-    --chart-3: 255 190 78;
-    --chart-4: 166 57 96;
-    --chart-5: 116 163 255;
-  }
-
-  .aurora-dream {
-    --background: 7 17 31;
-    --foreground: 228 246 255;
-    --card: 12 28 45;
-    --card-foreground: 228 246 255;
-    --popover: 10 24 40;
-    --popover-foreground: 228 246 255;
-    --primary: 72 220 205;
-    --primary-foreground: 4 25 37;
-    --secondary: 17 39 56;
-    --secondary-foreground: 223 242 255;
-    --muted: 19 39 55;
-    --muted-foreground: 150 178 198;
-    --accent: 23 50 68;
-    --accent-foreground: 117 235 220;
-    --border: 39 75 98;
-    --input: 72 220 205 / 0.2;
-    --ring: 72 220 205;
-    --chart-2: 81 141 255;
-    --chart-3: 181 121 255;
-    --chart-4: 248 202 88;
-    --chart-5: 255 118 166;
-  }
-
-  .neon-samurai {
-    --background: 16 6 8;
-    --foreground: 255 231 233;
-    --card: 31 11 15;
-    --card-foreground: 255 231 233;
-    --popover: 24 8 12;
-    --popover-foreground: 255 231 233;
-    --primary: 255 51 84;
-    --primary-foreground: 49 3 12;
-    --secondary: 50 14 21;
-    --secondary-foreground: 255 222 228;
-    --muted: 43 15 21;
-    --muted-foreground: 199 146 156;
-    --accent: 71 17 28;
-    --accent-foreground: 255 119 143;
-    --border: 116 40 56;
-    --input: 255 51 84 / 0.2;
-    --ring: 255 51 84;
-    --chart-2: 255 143 95;
-    --chart-3: 255 205 100;
-    --chart-4: 137 221 159;
-    --chart-5: 123 161 255;
-  }
-
-  .ice-phantom {
-    --background: 5 15 27;
-    --foreground: 229 246 255;
-    --card: 10 28 45;
-    --card-foreground: 229 246 255;
-    --popover: 8 22 38;
-    --popover-foreground: 229 246 255;
-    --primary: 100 203 255;
-    --primary-foreground: 4 25 42;
-    --secondary: 17 42 62;
-    --secondary-foreground: 222 243 255;
-    --muted: 18 40 58;
-    --muted-foreground: 151 185 207;
-    --accent: 23 55 79;
-    --accent-foreground: 142 222 255;
-    --border: 42 91 123;
-    --input: 100 203 255 / 0.2;
-    --ring: 100 203 255;
-    --chart-2: 64 145 255;
-    --chart-3: 114 242 242;
-    --chart-4: 181 154 255;
-    --chart-5: 255 213 126;
-  }
-
-  .royal-galaxy {
-    --background: 13 7 28;
-    --foreground: 246 235 255;
-    --card: 24 14 45;
-    --card-foreground: 246 235 255;
-    --popover: 19 10 37;
-    --popover-foreground: 246 235 255;
-    --primary: 182 110 255;
-    --primary-foreground: 31 8 54;
-    --secondary: 39 23 66;
-    --secondary-foreground: 239 223 255;
-    --muted: 34 21 57;
-    --muted-foreground: 181 160 209;
-    --accent: 53 28 83;
-    --accent-foreground: 213 161 255;
-    --border: 87 54 130;
-    --input: 182 110 255 / 0.2;
-    --ring: 182 110 255;
-    --chart-2: 255 102 209;
-    --chart-3: 100 195 255;
-    --chart-4: 255 201 104;
-    --chart-5: 128 234 203;
-  }
-
-  .cyber-matrix {
-    --background: 4 18 11;
-    --foreground: 228 255 237;
-    --card: 9 31 19;
-    --card-foreground: 228 255 237;
-    --popover: 7 25 15;
-    --popover-foreground: 228 255 237;
-    --primary: 51 232 126;
-    --primary-foreground: 3 32 14;
-    --secondary: 15 48 27;
-    --secondary-foreground: 218 255 229;
-    --muted: 15 41 25;
-    --muted-foreground: 146 194 160;
-    --accent: 19 63 34;
-    --accent-foreground: 107 255 160;
-    --border: 39 105 59;
-    --input: 51 232 126 / 0.2;
-    --ring: 51 232 126;
-    --chart-2: 31 173 110;
-    --chart-3: 121 255 200;
-    --chart-4: 200 255 105;
-    --chart-5: 79 178 255;
-  }
-}
-
-@layer base {
   * {
     @apply border-border;
   }
+
   body {
     @apply bg-background text-foreground;
   }
+}
+
+:root.light [class*="bg-card"],
+:root.light [class*="bg-popover"],
+:root.light .factorpulse-panel,
+:root.dark [class*="bg-card"],
+:root.dark [class*="bg-popover"],
+:root.dark .factorpulse-panel {
+  box-shadow: var(--surface-raised);
+}
+
+:root.light [class*="bg-muted"],
+:root.light [class*="bg-secondary"],
+:root.dark [class*="bg-muted"],
+:root.dark [class*="bg-secondary"] {
+  box-shadow: var(--surface-inset);
+}
+
+:root.light button:not(:disabled):not([class*="bg-primary"]):not([class*="buy-background"]):not([class*="sell-background"]),
+:root.dark button:not(:disabled):not([class*="bg-primary"]):not([class*="buy-background"]):not([class*="sell-background"]) {
+  box-shadow: var(--surface-raised);
+}
+
+:root.light button:not(:disabled):active:not([class*="bg-primary"]),
+:root.dark button:not(:disabled):active:not([class*="bg-primary"]) {
+  box-shadow: var(--surface-inset);
+}
+
+:root.light input:not([type="checkbox"]):not([type="radio"]),
+:root.light select,
+:root.light textarea,
+:root.dark input:not([type="checkbox"]):not([type="radio"]),
+:root.dark select,
+:root.dark textarea {
+  border-color: rgb(var(--border));
+  background-color: rgb(var(--background));
+  box-shadow: var(--surface-inset);
+}
+
+:root.light [role="dialog"],
+:root.dark [role="dialog"] {
+  border-color: rgb(var(--border));
+  box-shadow: var(--surface-raised);
+}
+
+:root.light header,
+:root.dark header {
+  box-shadow: var(--surface-raised);
 }

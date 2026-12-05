@@ -1,6 +1,7 @@
 'use client';
 
-import { CheckCircle2, Radar } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
 import type {
@@ -11,28 +12,49 @@ import type {
 interface MarketScannerNotificationProps {
   progress: AutoTradingScanProgress | null;
   schedule: AutoTradingScheduleProgress | null;
-  nextIntervalCountdown: string;
-  nextIntervalProgress: number;
+  intervalDeadlineAt: number | null;
   groupName: string;
   status: 'idle' | 'scanning' | 'running' | 'stopping';
   onStop: () => void;
 }
 
 interface MarketScannerWaitingAnimationProps {
-  countdown: string;
-  progress: number;
-  tradesUsed: number;
-  tradesLimit: number;
+  intervalDeadlineAt: number | null;
+  intervalSeconds: number;
+}
+
+function formatCountdown(seconds: number): string {
+  return [
+    Math.floor(seconds / 60),
+    seconds % 60,
+  ].map((value) => String(value).padStart(2, '0')).join(':');
 }
 
 export function MarketScannerWaitingAnimation({
-  countdown,
-  progress,
-  tradesUsed,
-  tradesLimit,
+  intervalDeadlineAt,
+  intervalSeconds,
 }: MarketScannerWaitingAnimationProps) {
   const { localize } = useAppTranslations();
-  const progressPercent = Math.min(100, Math.max(0, progress));
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (intervalDeadlineAt === null) return;
+    const updateClock = () => setNow(Date.now());
+    updateClock();
+    const timer = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(timer);
+  }, [intervalDeadlineAt]);
+
+  const remainingSeconds = intervalDeadlineAt === null
+    ? 0
+    : Math.max(0, Math.ceil((intervalDeadlineAt - now) / 1000));
+  const countdown = formatCountdown(remainingSeconds);
+  const progressPercent = intervalDeadlineAt === null
+    ? 0
+    : Math.min(
+        100,
+        Math.max(0, ((intervalSeconds - remainingSeconds) / Math.max(1, intervalSeconds)) * 100)
+      );
 
   return (
     <div className="scanner-interval-hud relative w-full overflow-hidden rounded-xl border border-primary/40 text-left">
@@ -61,17 +83,15 @@ export function MarketScannerWaitingAnimation({
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-2">
             <p className="truncate text-[10px] font-black uppercase tracking-[0.2em] text-primary sm:text-xs">
-              {localize('NEXT INTERVAL')}
+              {localize('NEXT TRADE')}
             </p>
             <span className="scanner-interval-live shrink-0 rounded-full border border-amber-400/40 px-2 py-0.5 text-[8px] font-black tracking-widest text-amber-300">
               {localize('WAIT')}
             </span>
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-            <span>{localize('TRADE SLOTS')}</span>
-            <span className="font-mono text-foreground">
-              {tradesUsed}/{tradesLimit}
-            </span>
+            <span>{localize('TRADE INTERVAL')}</span>
+            <span className="font-mono text-foreground">{intervalSeconds}s</span>
           </div>
           <div
             className="scanner-interval-segments mt-2 flex gap-1"
@@ -89,7 +109,7 @@ export function MarketScannerWaitingAnimation({
             ))}
           </div>
           <div className="mt-1 flex items-center justify-between text-[8px] font-semibold tracking-widest text-muted-foreground">
-            <span>{localize('{{percent}}% COMPLETE', { percent: Math.round(progressPercent) })}</span>
+            <span>{localize('{{percent}}% UNTIL NEXT TRADE', { percent: Math.round(progressPercent) })}</span>
             <span>{localize('SCANNER')}</span>
           </div>
         </div>
@@ -98,11 +118,44 @@ export function MarketScannerWaitingAnimation({
   );
 }
 
+function ScannerCountdown({ deadlineAt }: { deadlineAt: number | null }) {
+  const { localize } = useAppTranslations();
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (deadlineAt === null) return;
+    const updateClock = () => setNow(Date.now());
+    updateClock();
+    const timer = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(timer);
+  }, [deadlineAt]);
+
+  const remainingSeconds = deadlineAt === null
+    ? 0
+    : Math.max(0, Math.ceil((deadlineAt - now) / 1000));
+  const countdown = deadlineAt === null
+    ? '--:--'
+    : formatCountdown(remainingSeconds);
+
+  return (
+    <div
+      className="scanner-showcase-countdown"
+      role="timer"
+      aria-label={deadlineAt === null
+        ? localize('Scan window complete')
+        : localize('Scan window time remaining: {{countdown}}', { countdown })}
+    >
+      <span className="scanner-showcase-countdown-label">{localize('SCAN TIME LEFT')}</span>
+      <span className="scanner-showcase-countdown-value">{countdown}</span>
+      <span className="scanner-showcase-countdown-units">{localize('MIN · SEC')}</span>
+    </div>
+  );
+}
+
 export function MarketScannerNotification({
   progress,
   schedule,
-  nextIntervalCountdown,
-  nextIntervalProgress,
+  intervalDeadlineAt,
   groupName,
   status,
   onStop,
@@ -113,7 +166,7 @@ export function MarketScannerNotification({
   const isSelected = progress.phase === 'selected';
   const isPreview = progress.phase === 'preview';
   const isEvaluating = progress.phase === 'evaluating';
-  const isWaiting = schedule?.waitingForNextMinute === true;
+  const isWaiting = schedule?.waitingForNextInterval === true;
   const isComplete = (isSelected || isPreview) && !isWaiting;
   const isLiveScanning = (progress.phase === 'scanning' || isEvaluating) && !isWaiting;
   const prediction = progress.prediction;
@@ -123,17 +176,13 @@ export function MarketScannerNotification({
   const progressPercent = progress.totalMarkets > 0
     ? Math.min(100, (resolvedHistoryMarkets / progress.totalMarkets) * 100)
     : 0;
-  const showcaseProgress = isComplete
-    ? 100
-    : isWaiting
-      ? nextIntervalProgress
-      : progressPercent;
+  const showcaseProgress = isComplete || isWaiting ? 100 : progressPercent;
   const activeGroup = progress.activeGroup ?? progress.baseGroup;
   const showcaseGroup = activeGroup
     ? localize('Group {{group}}', { group: activeGroup })
     : groupName;
   const statusText = isWaiting
-    ? localize('WAITING FOR NEXT INTERVAL')
+    ? localize('WAITING FOR NEXT TRADE')
     : isSelected
     ? localize('MARKET SELECTED')
     : isPreview
@@ -234,14 +283,9 @@ export function MarketScannerNotification({
                 </g>
               </svg>
             </div>
-            <div
-              className="scanner-showcase-radar"
-              role="img"
-              aria-label={localize('Scanning radar')}
-            >
-              <span className="scanner-showcase-radar-sweep" />
-              <span className="scanner-showcase-radar-blip" />
-            </div>
+            <ScannerCountdown
+              deadlineAt={isLiveScanning ? progress.scanDeadlineAt : null}
+            />
             <span className="scanner-showcase-data scanner-showcase-data-left">
               {localize('MARKET SCAN')}
             </span>
@@ -324,7 +368,7 @@ export function MarketScannerNotification({
             ].map((metric, index) => (
               <div
                 key={metric.label}
-                className="market-scanner-metric min-w-0 rounded-lg border border-primary/20 bg-background/70 p-2"
+                className="market-scanner-metric min-w-0 rounded-lg border border-primary/20 bg-background/30 p-2 backdrop-blur-md"
                 style={{ animationDelay: `${index * 180}ms` }}
               >
                 <p className="truncate text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -375,14 +419,12 @@ export function MarketScannerNotification({
         {isWaiting ? (
           <div className="mt-3">
             <MarketScannerWaitingAnimation
-              countdown={nextIntervalCountdown}
-              progress={nextIntervalProgress}
-              tradesUsed={schedule?.tradesInCurrentMinute ?? 0}
-              tradesLimit={schedule?.tradesPerMinute ?? 0}
+              intervalDeadlineAt={intervalDeadlineAt}
+              intervalSeconds={schedule?.tradeIntervalSeconds ?? 0}
             />
           </div>
         ) : prediction ? (
-          <div className="mt-3 space-y-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5">
+          <div className="market-scanner-glass-surface mt-3 space-y-2 rounded-xl border px-3 py-2.5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
@@ -419,7 +461,7 @@ export function MarketScannerNotification({
               {prediction.triggerDescription}
             </p>
             <div className="grid grid-cols-3 gap-1.5">
-              <div className="rounded-lg bg-background/60 p-2">
+              <div className="rounded-lg bg-background/30 p-2 backdrop-blur-md">
                 <p className="text-[8px] font-bold uppercase tracking-wider text-muted-foreground">
                   {localize('WIN RATE')}
                 </p>
@@ -427,7 +469,7 @@ export function MarketScannerNotification({
                   {(prediction.estimatedWinRate * 100).toFixed(0)}%
                 </p>
               </div>
-              <div className="rounded-lg bg-background/60 p-2">
+              <div className="rounded-lg bg-background/30 p-2 backdrop-blur-md">
                 <p className="text-[8px] font-bold uppercase tracking-wider text-muted-foreground">
                   {localize('RETURN')}
                 </p>
@@ -441,7 +483,7 @@ export function MarketScannerNotification({
                     : `${prediction.expectedReturn.toFixed(2)} USD`}
                 </p>
               </div>
-              <div className="rounded-lg bg-background/60 p-2">
+              <div className="rounded-lg bg-background/30 p-2 backdrop-blur-md">
                 <p className="text-[8px] font-bold uppercase tracking-wider text-muted-foreground">
                   {localize('ENTRY')}
                 </p>
@@ -454,7 +496,7 @@ export function MarketScannerNotification({
             </div>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {scoreFactors.map(({ label, value }) => (
-                <div key={label} className="rounded-lg border border-border/60 bg-background/50 px-2 py-1.5">
+                <div key={label} className="rounded-lg border border-border/60 bg-background/30 px-2 py-1.5 backdrop-blur-md">
                   <div className="flex items-center justify-between gap-1 text-[8px] text-muted-foreground">
                     <span>{label}</span>
                     <span className="font-mono font-semibold text-foreground">

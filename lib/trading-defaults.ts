@@ -4,13 +4,19 @@ export const TRADING_DEFAULTS = {
   takeProfit: '2',
   stopLoss: '15',
   recoveryMultiplier: '2.25',
-  tradesPerMinute: 2,
-  runDurationHours: 1,
+  tradeIntervalSeconds: 30,
+  runDuration: 1,
+  runDurationUnit: 'hours',
+  durationUnit: 't',
 } as const;
 
+export type AutoTradingRunDurationUnit = 'minutes' | 'hours';
+
 export const AUTO_TRADING_SCHEDULE_LIMITS = {
-  minTradesPerMinute: 1,
-  maxTradesPerMinute: 60,
+  minTradeIntervalSeconds: 1,
+  maxTradeIntervalSeconds: 3_600,
+  minDurationMinutes: 1,
+  maxDurationMinutes: 1_440,
   minDurationHours: 1,
   maxDurationHours: 24,
 } as const;

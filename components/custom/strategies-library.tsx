@@ -38,6 +38,12 @@ const STRATEGY_TEMPLATES: StrategyTemplate[] = [
   },
 ];
 
+const STRATEGY_CARD_TONES: Record<StrategyTemplate['group'], `chart-${1 | 2 | 3}`> = {
+  A: 'chart-1',
+  B: 'chart-2',
+  C: 'chart-3',
+};
+
 interface StrategiesLibraryProps {
   onUseTemplate: (template: StrategyTemplate) => void;
   canSave: boolean;
@@ -215,6 +221,7 @@ export function StrategiesLibrary({
         {STRATEGY_TEMPLATES.map((group) => (
           <article
             key={group.id}
+            data-card-tone={STRATEGY_CARD_TONES[group.group]}
             className="flex min-w-0 flex-col rounded-xl border border-border/80 bg-card p-4 shadow-sm sm:p-5"
           >
             <div className="flex items-start justify-between gap-3">

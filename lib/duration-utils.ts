@@ -2,6 +2,7 @@ import type { ContractInfo } from '@deriv/core';
 
 export type DurationApiUnit = 't' | 's' | 'm' | 'd';
 export type DurationSelectUnit = 't' | 's' | 'm' | 'h' | 'd' | 'end-time';
+export type TradeDurationUnit = 't' | 's' | 'm';
 
 export interface DurationOption {
   unit: DurationSelectUnit;

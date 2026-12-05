@@ -4,11 +4,11 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { FocusScope } from '@radix-ui/react-focus-scope';
 import { LogOut, Menu, Settings2, X } from 'lucide-react';
-import { useTheme } from 'next-themes';
 import { Localize } from '@deriv-com/translations';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import { ThemeToggle } from '@/components/custom/theme-toggle';
 import { cn } from '@/lib/utils';
 import { formatBalance } from '@/lib/locale-format';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
@@ -129,96 +129,13 @@ function preventDismissFromPopoverOrHeader(event: {
   }
 }
 
-const APPEARANCE_OPTIONS = [
-  { value: 'quantum-neon', label: 'Quantum Neon', swatch: 'linear-gradient(135deg, #080516, #cb47ff)' },
-  { value: 'royal-gold', label: 'Royal Gold', swatch: 'linear-gradient(135deg, #0f0b07, #f5be42)' },
-  { value: 'midnight-eclipse', label: 'Midnight Eclipse', swatch: 'linear-gradient(135deg, #050c19, #70baff)' },
-  { value: 'crimson-storm', label: 'Crimson Storm', swatch: 'linear-gradient(135deg, #140509, #ff374a)' },
-  { value: 'aurora-dream', label: 'Aurora Dream', swatch: 'linear-gradient(135deg, #07111f, #48dccd)' },
-  { value: 'neon-samurai', label: 'Neon Samurai', swatch: 'linear-gradient(135deg, #100608, #ff3354)' },
-  { value: 'ice-phantom', label: 'Ice Phantom', swatch: 'linear-gradient(135deg, #050f1b, #64cbff)' },
-  { value: 'royal-galaxy', label: 'Royal Galaxy', swatch: 'linear-gradient(135deg, #0d071c, #b66eff)' },
-  { value: 'cyber-matrix', label: 'Cyber Matrix', swatch: 'linear-gradient(135deg, #04120b, #33e87e)' },
-] as const;
-
-type AppearanceTheme = (typeof APPEARANCE_OPTIONS)[number]['value'];
-
-function AppearanceLabel({ value }: { value: AppearanceTheme }) {
-  const option = APPEARANCE_OPTIONS.find((item) => item.value === value) ?? APPEARANCE_OPTIONS[4];
-  return <Localize i18n_default_text={option.label} />;
-}
-
-function AppearancePicker() {
-  const { theme, setTheme } = useTheme();
-  const [open, setOpen] = useState(false);
-  const selected = APPEARANCE_OPTIONS.some((option) => option.value === theme)
-    ? theme as AppearanceTheme
-    : 'aurora-dream';
-
-  const handleSelect = (value: AppearanceTheme) => {
-    setTheme(value);
-    setOpen(false);
-  };
-
+function AppearanceControl() {
   return (
-    <div className="space-y-3">
+    <div className="flex items-center justify-between gap-4">
       <p className="text-sm font-semibold text-foreground">
         <Localize i18n_default_text="Appearance" />
       </p>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            size="sm"
-            className="relative w-full h-11 font-semibold justify-start text-left gap-1.5 px-3"
-          >
-            <span className="text-xs font-semibold tracking-wide">
-              <AppearanceLabel value={selected} />
-            </span>
-            <svg
-              className={cn(
-                'h-3.5 w-3.5 text-muted-foreground transition-transform absolute right-3',
-                open && 'rotate-180'
-              )}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-            </svg>
-          </Button>
-        </PopoverTrigger>
-        {/* Keeps the theme picker above the sidebar and editor overlays. */}
-        <PopoverContent
-          align="end"
-          className="z-[110] w-[var(--radix-popover-trigger-width)] min-w-0 p-1"
-        >
-          <ul className="space-y-0.5">
-            {APPEARANCE_OPTIONS.map((option) => (
-              <li key={option.value}>
-                <button
-                  type="button"
-                  aria-pressed={option.value === selected}
-                  onClick={() => handleSelect(option.value)}
-                  className={cn(
-                    'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors',
-                    option.value === selected ? 'bg-muted font-medium' : 'hover:bg-muted/50'
-                  )}
-                >
-                  <span
-                    className="h-4 w-4 shrink-0 rounded-full border border-foreground/20"
-                    style={{ background: option.swatch }}
-                    aria-hidden="true"
-                  />
-                  <AppearanceLabel value={option.value} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </PopoverContent>
-      </Popover>
+      <ThemeToggle />
     </div>
   );
 }
@@ -279,7 +196,7 @@ export function SettingsPanelFields({
 }) {
   return (
     <>
-      <AppearancePicker />
+      <AppearanceControl />
       <div className="space-y-3">
         <p className="text-sm font-semibold text-foreground">
           <Localize i18n_default_text="Language" />

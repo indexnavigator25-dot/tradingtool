@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
   Activity,
@@ -27,12 +27,16 @@ import { ThresholdResultDialog } from '@/components/custom/threshold-result-dial
 import { Skeleton } from '@/components/ui/skeleton';
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
-import { TRADING_DEFAULTS } from '@/lib/trading-defaults';
+import {
+  TRADING_DEFAULTS,
+  type AutoTradingRunDurationUnit,
+} from '@/lib/trading-defaults';
 import { cn } from '@/lib/utils';
 import { CurrentTickDisplay } from './current-tick-display';
 import { DigitStatsBar } from './digit-stats-bar';
 import { ContractModeSelector, TradeControls } from './trade-controls';
 import { RiskManagementControls } from './risk-management-controls';
+import { TradeScheduleControls } from '@/components/custom/trade-schedule-controls';
 import { BotBuilder, SavedBotsPanel, useSavedBots } from './strategy-builder';
 import { QuickBotBuilder } from './quick-bot-builder';
 import { ConfigurableDigitsControls, ConfigurableBuyButton } from './configurable-digits-controls';
@@ -53,10 +57,11 @@ import type {
 } from '@deriv/core';
 import type { ContractMode, TradeType, DigitStats } from '../lib/types';
 import type { MartingaleMode } from '../lib/martingale';
+import type { DurationOption, TradeDurationUnit } from '@/lib/duration-utils';
 import type { OpenPosition } from '@/hooks/use-open-positions';
 import type {
   AutoTradingScheduleProgress,
-  AutoTradingScanProgress,
+  AutoTradingScanProgressStore,
   AutoTradingThresholdResult,
 } from '@/hooks/use-digits-trading';
 import { compileUserTradingStrategy } from '@/lib/user-trading-strategy';
@@ -343,6 +348,9 @@ export interface DigitsViewProps {
   duration: number;
   setDuration: (value: number) => void;
   durationLimits: DurationLimits;
+  durationUnit: TradeDurationUnit;
+  setDurationUnit: (value: TradeDurationUnit) => void;
+  durationOptions: DurationOption[];
   proposal: ProposalInfo | null;
   isProposalLoading: boolean;
   buyContract: () => Promise<void>;
@@ -364,11 +372,13 @@ export interface DigitsViewProps {
   autoTradingProfit: number;
   autoTradingMarket: string | null;
   autoTradingEstimatedWinRate: number | null;
-  autoTradingScanProgress: AutoTradingScanProgress | null;
-  tradesPerMinute: string;
-  setTradesPerMinute: (value: string) => void;
-  runDurationHours: string;
-  setRunDurationHours: (value: string) => void;
+  autoTradingScanProgressStore: AutoTradingScanProgressStore;
+  tradeIntervalSeconds: string;
+  setTradeIntervalSeconds: (value: string) => void;
+  runDuration: string;
+  setRunDuration: (value: string) => void;
+  runDurationUnit: AutoTradingRunDurationUnit;
+  setRunDurationUnit: (value: AutoTradingRunDurationUnit) => void;
   autoTradingSchedule: AutoTradingScheduleProgress | null;
   thresholdResult: AutoTradingThresholdResult | null;
   clearThresholdResult: () => void;
@@ -396,7 +406,7 @@ export interface DigitsViewProps {
   onReorder?: (order: DigitsAppConfig['order']) => void;
 }
 
-export function DigitsView({
+export const DigitsView = memo(function DigitsView({
   authState,
   accounts,
   activeAccount,
@@ -425,6 +435,9 @@ export function DigitsView({
   duration,
   setDuration,
   durationLimits,
+  durationUnit,
+  setDurationUnit,
+  durationOptions,
   proposal,
   isProposalLoading,
   buyContract,
@@ -446,11 +459,13 @@ export function DigitsView({
   autoTradingProfit,
   autoTradingMarket,
   autoTradingEstimatedWinRate,
-  autoTradingScanProgress,
-  tradesPerMinute,
-  setTradesPerMinute,
-  runDurationHours,
-  setRunDurationHours,
+  autoTradingScanProgressStore,
+  tradeIntervalSeconds,
+  setTradeIntervalSeconds,
+  runDuration,
+  setRunDuration,
+  runDurationUnit,
+  setRunDurationUnit,
   autoTradingSchedule,
   thresholdResult,
   clearThresholdResult,
@@ -625,6 +640,15 @@ export function DigitsView({
     onStopAutoTrading: stopAutoTrading,
     disabled: autoTradingStatus !== 'idle',
   };
+  const botScheduleProps = {
+    tradeIntervalSeconds,
+    onTradeIntervalSecondsChange: setTradeIntervalSeconds,
+    runDuration,
+    onRunDurationChange: setRunDuration,
+    runDurationUnit,
+    onRunDurationUnitChange: setRunDurationUnit,
+    disabled: autoTradingStatus !== 'idle',
+  };
   const handleQuickBotMultiplierChange = useCallback((value: string) => {
     setMartingaleValue(martingaleMode, value);
   }, [martingaleMode, setMartingaleValue]);
@@ -633,6 +657,9 @@ export function DigitsView({
     onStakeChange: setStake,
     duration,
     onDurationChange: setDuration,
+    durationUnit,
+    onDurationUnitChange: setDurationUnit,
+    durationOptions,
     takeProfit,
     onTakeProfitChange: setTakeProfit,
     stopLoss,
@@ -662,13 +689,9 @@ export function DigitsView({
       transactions={transactions}
       savedBots={savedBotStore.bots}
       autoTradingStatus={autoTradingStatus}
-      autoTradingScanProgress={autoTradingScanProgress}
+      autoTradingScanProgressStore={autoTradingScanProgressStore}
       autoTradingMarket={autoTradingMarket}
       autoTradingTradeCount={autoTradingTradeCount}
-      tradesPerMinute={tradesPerMinute}
-      onTradesPerMinuteChange={setTradesPerMinute}
-      runDurationHours={runDurationHours}
-      onRunDurationHoursChange={setRunDurationHours}
       autoTradingSchedule={autoTradingSchedule}
       activeBotId={activeSavedBotId}
       isConnected={isConnected}
@@ -776,6 +799,9 @@ export function DigitsView({
         duration={duration}
         onDurationChange={setDuration}
         durationLimits={durationLimits}
+        durationUnit={durationUnit}
+        onDurationUnitChange={setDurationUnit}
+        durationOptions={durationOptions}
         proposal={proposal}
         isProposalLoading={isProposalLoading}
         onBuy={handleBuy}
@@ -801,6 +827,9 @@ export function DigitsView({
       duration={duration}
       onDurationChange={setDuration}
       durationLimits={durationLimits}
+      durationUnit={durationUnit}
+      onDurationUnitChange={setDurationUnit}
+      durationOptions={durationOptions}
       proposal={proposal}
       isProposalLoading={isProposalLoading}
       onBuy={handleBuy}
@@ -885,6 +914,7 @@ export function DigitsView({
                 <>
                   <Card
                     id="market-column"
+                    data-card-tone="chart-2"
                     className={cn(
                       'factorpulse-panel overflow-hidden border-primary/45 bg-card/95',
                       !isDashboardPageActive('trade') && 'hidden'
@@ -901,7 +931,7 @@ export function DigitsView({
                     </CardContent>
                   </Card>
                   <div className={cn('space-y-4', !isDashboardPageActive('trade') && 'hidden')}>
-                    <Card id="manual-trade-controls" className="factorpulse-panel border-border/80 bg-card/95">
+                    <Card id="manual-trade-controls" data-card-tone="chart-4" className="factorpulse-panel border-border/80 bg-card/95">
                       <CardHeader className="flex-row items-center gap-2 border-b border-border/70 px-4 py-3">
                         <Activity className="h-4 w-4 text-primary" />
                         <CardTitle className="text-sm font-bold uppercase tracking-[0.12em]">
@@ -921,6 +951,7 @@ export function DigitsView({
                   </div>
                   <Card
                     id="controls-column"
+                    data-card-tone="chart-1"
                     className={cn(
                       'factorpulse-panel overflow-hidden border-primary/45 bg-card/95',
                       !isDashboardPageActive('bots') && 'hidden'
@@ -932,7 +963,8 @@ export function DigitsView({
                         <Localize i18n_default_text="Bot management" />
                       </CardTitle>
                     </CardHeader>
-                    <CardContent className="p-4">
+                    <CardContent className="space-y-4 p-4">
+                      <TradeScheduleControls {...botScheduleProps} />
                       <QuickBotBuilder {...quickBotBuilderProps} />
                       <SavedBotsPanel {...savedBotsPanelProps} />
                     </CardContent>
@@ -985,6 +1017,7 @@ export function DigitsView({
               )}>
                 <Card
                   id="market-column"
+                  data-card-tone="chart-2"
                   className={cn(
                     'factorpulse-panel order-1 overflow-hidden border-primary/45 bg-card/95',
                     !isDashboardPageActive('trade') && 'hidden'
@@ -1012,7 +1045,7 @@ export function DigitsView({
                     !isDashboardPageActive('trade') && 'hidden',
                     isDashboardPageActive('trade') && 'lg:col-span-1 xl:col-span-1'
                   )}>
-                    <Card id="manual-trade-controls" className="factorpulse-panel border-border/80 bg-card/95">
+                    <Card id="manual-trade-controls" data-card-tone="chart-4" className="factorpulse-panel border-border/80 bg-card/95">
                       <CardHeader className="flex-row items-center gap-2 border-b border-border/70 px-4 py-3">
                         <Activity className="h-4 w-4 text-primary" />
                         <CardTitle className="text-sm font-bold uppercase tracking-[0.12em]">
@@ -1033,6 +1066,7 @@ export function DigitsView({
                 )}
                 <Card
                   id="controls-column"
+                  data-card-tone="chart-1"
                   className={cn(
                     'factorpulse-panel overflow-hidden border-primary/45 bg-card/95',
                     editMode ? 'lg:order-2' : 'order-2 lg:order-2 xl:order-2',
@@ -1055,7 +1089,8 @@ export function DigitsView({
                       )}
                     </span>
                   </CardHeader>
-                  <CardContent className="p-4 sm:p-5">
+                  <CardContent className="space-y-4 p-4 sm:p-5">
+                    <TradeScheduleControls {...botScheduleProps} />
                     {editMode && renderConfigurable(CONTROLS_COLUMN_KEYS)}
                     <QuickBotBuilder {...quickBotBuilderProps} />
                     <SavedBotsPanel {...savedBotsPanelProps} />
@@ -1085,7 +1120,7 @@ export function DigitsView({
             </>
           ) : (
             <>
-              <Card className="shrink-0 border shadow-sm mb-12">
+              <Card data-card-tone="chart-2" className="shrink-0 border shadow-sm mb-12">
                 <CardContent className="flex flex-col p-3 pt-3 sm:p-6 sm:pt-4 pb-2 sm:pb-6">
                   <div
                     id="market-column"
@@ -1165,7 +1200,7 @@ export function DigitsView({
                       !isDashboardPageActive('trade') && 'hidden'
                     )}>
                       {editMode && <BotBuilder {...botBuilderProps} />}
-                      <Card id="manual-trade-controls" className="border-border/80">
+                      <Card id="manual-trade-controls" data-card-tone="chart-4" className="border-border/80">
                         <CardHeader className="flex-row items-center gap-2 border-b border-border/70 px-4 py-3">
                           <Activity className="h-4 w-4 text-primary" />
                           <CardTitle className="text-sm font-bold uppercase tracking-[0.12em]">
@@ -1188,10 +1223,11 @@ export function DigitsView({
                     <div
                       id="controls-column"
                       className={cn(
-                        'pt-4 sm:pt-6',
+                        'space-y-4 pt-4 sm:pt-6',
                         !isDashboardPageActive('bots') && 'hidden'
                       )}
                     >
+                      <TradeScheduleControls {...botScheduleProps} />
                       <QuickBotBuilder {...quickBotBuilderProps} />
                       <SavedBotsPanel {...savedBotsPanelProps} />
                     </div>
@@ -1233,6 +1269,7 @@ export function DigitsView({
             )}>
               <Card
                 id="market-column"
+                data-card-tone="chart-2"
                 className={cn(
                   'factorpulse-panel order-1 overflow-hidden border-primary/45 bg-card/95',
                   !isDashboardPageActive('trade') && 'hidden'
@@ -1308,7 +1345,7 @@ export function DigitsView({
                 !editMode && isDashboardPageActive('trade') && 'lg:col-span-1 xl:col-span-1'
               )}>
                 {editMode && <BotBuilder {...botBuilderProps} />}
-                <Card id="manual-trade-controls" className="factorpulse-panel border-border/80">
+                <Card id="manual-trade-controls" data-card-tone="chart-4" className="factorpulse-panel border-border/80">
                   <CardHeader className="flex-row items-center gap-2 border-b border-border/70 px-4 py-3">
                     <Activity className="h-4 w-4 text-primary" />
                     <CardTitle className="text-sm font-bold uppercase tracking-[0.12em]">
@@ -1328,6 +1365,7 @@ export function DigitsView({
               </div>
               <Card
                 id="controls-column"
+                data-card-tone="chart-1"
                 className={cn(
                   'factorpulse-panel overflow-hidden border-primary/45 bg-card/95',
                   editMode ? 'order-3 lg:order-2 xl:order-3' : 'order-2 lg:order-2 xl:order-2',
@@ -1351,6 +1389,7 @@ export function DigitsView({
                   </span>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
+                  <TradeScheduleControls {...botScheduleProps} />
                   <QuickBotBuilder {...quickBotBuilderProps} />
                   <SavedBotsPanel {...savedBotsPanelProps} />
                   {editMode && renderTradeControls(false)}
@@ -1400,4 +1439,4 @@ export function DigitsView({
       <ThresholdResultDialog result={thresholdResult} onClose={clearThresholdResult} />
     </main>
   );
-}
+});

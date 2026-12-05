@@ -9,6 +9,7 @@ import {
 import type {
   ActiveSymbol,
   Tick,
+  ContractInfo,
   ProposalInfo,
   ProposalParams,
   DurationLimits,
@@ -38,7 +39,7 @@ import {
   advanceStrategyRecoveryState,
   createStrategyForGroup,
   createStrategyRecoveryState,
-  evaluateUserTradingStrategy,
+  evaluateUserTradingStrategyDetailed,
   getStrategyGroup,
 } from '../lib/user-trading-strategy';
 import type {
@@ -53,6 +54,9 @@ import {
   AUTO_TRADING_SCHEDULE_LIMITS,
   TRADING_DEFAULTS,
 } from '../lib/trading-defaults';
+import type { AutoTradingRunDurationUnit } from '../lib/trading-defaults';
+import { getDurationOptions, getDurationUnitLabels } from '../lib/duration-utils';
+import type { DurationOption, TradeDurationUnit } from '../lib/duration-utils';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
 import type { ContractMode, TradeType, DigitStats, OpenPosition, ClosedPosition } from '../lib/types';
 
@@ -66,6 +70,7 @@ const CONNECTION_LOST = Symbol('connection-lost');
 export interface AutoTradingScanProgress {
   phase: 'connecting' | 'scanning' | 'evaluating' | 'preview' | 'selected';
   scanOnly: boolean;
+  scanDeadlineAt: number;
   historyLoadedMarkets: number;
   totalMarkets: number;
   unavailableMarkets: number;
@@ -84,13 +89,77 @@ export interface AutoTradingScanProgress {
   skippedUnfavorableCandidates: number;
 }
 
+type AutoTradingScanProgressUpdate =
+  | AutoTradingScanProgress
+  | null
+  | ((current: AutoTradingScanProgress | null) => AutoTradingScanProgress | null);
+
+export interface AutoTradingScanProgressStore {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => AutoTradingScanProgress | null;
+  set: (update: AutoTradingScanProgressUpdate) => void;
+}
+
+function createAutoTradingScanProgressStore(): AutoTradingScanProgressStore {
+  let progress: AutoTradingScanProgress | null = null;
+  const listeners = new Set<() => void>();
+
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => progress,
+    set: (update) => {
+      const nextProgress = typeof update === 'function' ? update(progress) : update;
+      if (Object.is(progress, nextProgress)) return;
+      progress = nextProgress;
+      listeners.forEach((listener) => listener());
+    },
+  };
+}
+
 export interface AutoTradingScheduleProgress {
-  tradesPerMinute: number;
-  durationHours: number;
+  tradeIntervalSeconds: number;
+  durationMinutes: number;
   deadlineAt: number;
-  tradesInCurrentMinute: number;
-  waitingForNextMinute: boolean;
+  waitingForNextInterval: boolean;
   nextIntervalAt: number | null;
+}
+
+function isTradeDurationUnit(unit: string): unit is TradeDurationUnit {
+  return unit === 't' || unit === 's' || unit === 'm';
+}
+
+type DigitDurationOption = Omit<DurationOption, 'unit'> & {
+  unit: TradeDurationUnit;
+};
+
+function getDigitDurationOptions(
+  contracts: ContractInfo[],
+  contractMode: ContractMode,
+  durationLimits: DurationLimits,
+  localize: (text: string, values?: Record<string, unknown>) => string
+): DigitDurationOption[] {
+  const labels = getDurationUnitLabels(localize);
+  const availableOptions = getDurationOptions(
+    contracts.filter((contract) => contract.contract_type === contractMode),
+    labels
+  ).filter(
+    (option): option is DurationOption & { unit: TradeDurationUnit } =>
+      isTradeDurationUnit(option.unit)
+  );
+  if (availableOptions.length > 0) return availableOptions;
+
+  const fallbackUnit = isTradeDurationUnit(durationLimits.unit) ? durationLimits.unit : 't';
+  return [{
+    unit: fallbackUnit,
+    label: labels[fallbackUnit],
+    min: durationLimits.min,
+    max: durationLimits.max,
+  }];
 }
 
 export interface AutoTradingPrediction {
@@ -117,6 +186,7 @@ type MarketScanProgressCallback = (
 ) => void;
 interface MarketScanResult {
   candidates: MarketScanCandidate[];
+  evaluatedCandidateCount: number;
   historyLoadedMarkets: number;
   unavailableMarkets: number;
   historyUnavailableMarkets: number;
@@ -241,22 +311,25 @@ async function scanMarkets(
     const activeUnsubscribers = new Set<() => void>();
     const streamUnsubscribers = new Set<() => Promise<void>>();
 
-    const getScanResult = (): MarketScanResult => {
+    const getScanResult = async (): Promise<MarketScanResult> => {
       const candidates: MarketScanCandidate[] = [];
+      let evaluatedCandidateCount = 0;
       for (const symbol of openSymbols) {
+        await new Promise<void>((resume) => setTimeout(resume, 0));
         const symbolCode = symbol.underlying_symbol;
         if (!historyResolvedSymbols.has(symbolCode)) continue;
-        candidates.push(
-          ...evaluateUserTradingStrategy(
-            symbol,
-            pricesBySymbol.get(symbolCode) ?? [],
-            strategy
-          )
+        const evaluation = await evaluateUserTradingStrategyDetailed(
+          symbol,
+          pricesBySymbol.get(symbolCode) ?? [],
+          strategy
         );
+        candidates.push(...evaluation.candidates);
+        evaluatedCandidateCount += evaluation.evaluatedCandidateCount;
       }
 
       return {
         candidates,
+        evaluatedCandidateCount,
         historyLoadedMarkets: historyLoadedSymbols.size,
         unavailableMarkets: unavailableSymbols.size,
         historyUnavailableMarkets: historyUnavailableSymbols.size,
@@ -276,7 +349,10 @@ async function scanMarkets(
       );
     };
 
-    const finish = (result: MarketScanResult | null | typeof CONNECTION_LOST, error?: Error) => {
+    const finish = (
+      result: MarketScanResult | null | typeof CONNECTION_LOST | Promise<MarketScanResult>,
+      error?: Error
+    ) => {
       if (finished) return;
       finished = true;
       if (pollForStop) clearInterval(pollForStop);
@@ -285,13 +361,16 @@ async function scanMarkets(
       activeUnsubscribers.forEach((unsubscribe) => unsubscribe());
       activeUnsubscribers.clear();
 
-      void (async () => {
-        await Promise.all(
-          Array.from(streamUnsubscribers, (unsubscribe) => unsubscribe())
-        );
-        if (error) reject(error);
-        else resolve(result);
-      })();
+      void Promise.all([
+        Promise.resolve(result),
+        Promise.all(Array.from(streamUnsubscribers, (unsubscribe) => unsubscribe())),
+      ]).then(
+        ([resolvedResult]) => {
+          if (error) reject(error);
+          else resolve(resolvedResult);
+        },
+        reject
+      );
     };
 
     const appendLiveTick = (symbolCode: string, tick: Tick) => {
@@ -566,15 +645,16 @@ async function scanMarkets(
         reportProgress();
         checkScanCompletion();
         if (finished) return;
-        const result = getScanResult();
-        if (result.candidates.length === 0) {
-          finish(
-            null,
-            new Error('No market digit history was available to select a market within 15 seconds.')
-          );
-        } else {
-          finish(result);
-        }
+        finish(
+          getScanResult().then((result) => {
+            if (result.candidates.length === 0) {
+              throw new Error(
+                'No market digit history was available to select a market within 15 seconds.'
+              );
+            }
+            return result;
+          })
+        );
       }
     }, MARKET_SCAN_MAX_TIMEOUT_MS);
     removeConnectionListener = ws.onConnectionStateChange((connected) => {
@@ -725,6 +805,7 @@ interface UseDigitsTradingReturn {
   symbols: ActiveSymbol[];
   activeSymbol: ActiveSymbol | null;
   selectSymbol: (symbol: string) => void;
+  durationOptions: DurationOption[];
   currentTick: Tick | null;
   lastDigit: number | null;
   digitStats: DigitStats;
@@ -771,11 +852,15 @@ interface UseDigitsTradingReturn {
   autoTradingProfit: number;
   autoTradingMarket: string | null;
   autoTradingEstimatedWinRate: number | null;
-  autoTradingScanProgress: AutoTradingScanProgress | null;
-  tradesPerMinute: string;
-  setTradesPerMinute: (value: string) => void;
-  runDurationHours: string;
-  setRunDurationHours: (value: string) => void;
+  autoTradingScanProgressStore: AutoTradingScanProgressStore;
+  tradeIntervalSeconds: string;
+  setTradeIntervalSeconds: (value: string) => void;
+  runDuration: string;
+  setRunDuration: (value: string) => void;
+  runDurationUnit: AutoTradingRunDurationUnit;
+  setRunDurationUnit: (value: AutoTradingRunDurationUnit) => void;
+  durationUnit: TradeDurationUnit;
+  setDurationUnit: (value: TradeDurationUnit) => void;
   autoTradingSchedule: AutoTradingScheduleProgress | null;
   stopAutoTrading: () => void;
 }
@@ -798,6 +883,7 @@ export function useDigitsTrading({
     symbols,
     activeSymbol,
     selectSymbol,
+    contracts,
     currentTick,
     prices,
     pipSize,
@@ -820,12 +906,42 @@ export function useDigitsTrading({
   const [duration, setDuration] = useState<number>(TRADING_DEFAULTS.duration);
   const [takeProfit, setTakeProfit] = useState<string>(TRADING_DEFAULTS.takeProfit);
   const [stopLoss, setStopLoss] = useState<string>(TRADING_DEFAULTS.stopLoss);
-  const [tradesPerMinute, setTradesPerMinute] = useState(
-    String(TRADING_DEFAULTS.tradesPerMinute)
+  const [tradeIntervalSeconds, setTradeIntervalSeconds] = useState(
+    String(TRADING_DEFAULTS.tradeIntervalSeconds)
   );
-  const [runDurationHours, setRunDurationHours] = useState(
-    String(TRADING_DEFAULTS.runDurationHours)
+  const [runDuration, setRunDuration] = useState(
+    String(TRADING_DEFAULTS.runDuration)
   );
+  const [runDurationUnit, setRunDurationUnit] =
+    useState<AutoTradingRunDurationUnit>(TRADING_DEFAULTS.runDurationUnit);
+  const [durationUnit, setDurationUnit] =
+    useState<TradeDurationUnit>(TRADING_DEFAULTS.durationUnit);
+  const durationOptions = useMemo(
+    () => getDigitDurationOptions(contracts, contractMode, durationLimits, localize),
+    [contracts, contractMode, durationLimits, localize]
+  );
+  const selectedDurationOption = durationOptions.find((option) => option.unit === durationUnit) ??
+    durationOptions[0];
+  const selectedDurationLimits = useMemo<DurationLimits>(
+    () => selectedDurationOption
+      ? {
+          min: selectedDurationOption.min,
+          max: selectedDurationOption.max,
+          unit: selectedDurationOption.unit,
+        }
+      : durationLimits,
+    [durationLimits, selectedDurationOption]
+  );
+
+  useEffect(() => {
+    if (!selectedDurationOption) return;
+    if (selectedDurationOption.unit !== durationUnit) {
+      setDurationUnit(selectedDurationOption.unit);
+    }
+    setDuration((current) =>
+      Math.min(selectedDurationOption.max, Math.max(selectedDurationOption.min, current))
+    );
+  }, [durationUnit, selectedDurationOption]);
   const [martingaleMode, setMartingaleMode] = useState<MartingaleMode>('classic');
   const [martingaleValues, setMartingaleValues] = useState<Record<MartingaleMode, string>>({
     classic: TRADING_DEFAULTS.recoveryMultiplier,
@@ -838,8 +954,10 @@ export function useDigitsTrading({
   const [autoTradingProfit, setAutoTradingProfit] = useState(0);
   const [autoTradingMarket, setAutoTradingMarket] = useState<string | null>(null);
   const [autoTradingEstimatedWinRate, setAutoTradingEstimatedWinRate] = useState<number | null>(null);
-  const [autoTradingScanProgress, setAutoTradingScanProgress] =
-    useState<AutoTradingScanProgress | null>(null);
+  const [autoTradingScanProgressStore] = useState<AutoTradingScanProgressStore>(
+    createAutoTradingScanProgressStore
+  );
+  const setAutoTradingScanProgress = autoTradingScanProgressStore.set;
   const [autoTradingSchedule, setAutoTradingSchedule] =
     useState<AutoTradingScheduleProgress | null>(null);
   const [strategyPredictionSeed, setStrategyPredictionSeed] = useState<{
@@ -997,12 +1115,12 @@ export function useDigitsTrading({
       symbol: activeSymbol.underlying_symbol,
       amount: stakeNum,
       duration,
-      durationUnit: 't',
+      durationUnit,
       basis: 'stake' as const,
       currency: 'USD',
       ...(barrier !== undefined ? { barrier } : {}),
     };
-  }, [activeSymbol, contractMode, stake, duration, selectedDigit, isBuying]);
+  }, [activeSymbol, contractMode, stake, duration, durationUnit, selectedDigit, isBuying]);
 
   const { proposal } = useProposal(tradingWs, tradingIsConnected, proposalParams);
 
@@ -1054,11 +1172,17 @@ export function useDigitsTrading({
 
     let takeProfitTarget: number | null;
     let stopLossTarget: number | null;
-    const parsedTradesPerMinute = Number(tradesPerMinute);
-    const parsedRunDurationHours = Number(runDurationHours);
+    const parsedTradeIntervalSeconds = Number(tradeIntervalSeconds);
+    const parsedRunDuration = Number(runDuration);
+    const parsedRunDurationMinutes = parsedRunDuration *
+      (runDurationUnit === 'hours' ? 60 : 1);
     const scanOnly = !isAuthenticated;
     const baseStake = Number(settings.stake ?? stake);
     const tradeDuration = settings.duration ?? duration;
+    const tradeDurationUnit = settings.durationUnit ?? durationUnit;
+    const tradeDurationOption = durationOptions.find(
+      (option) => option.unit === tradeDurationUnit
+    );
     const recoveryEnabled = settings.recoveryEnabled === true;
     const multiplier = !recoveryEnabled
       ? 1
@@ -1072,27 +1196,44 @@ export function useDigitsTrading({
       if (!Number.isFinite(baseStake) || baseStake <= 0) {
         throw new Error(localize('Stake must be greater than zero.'));
       }
-      if (!Number.isInteger(tradeDuration) || tradeDuration < 1 || tradeDuration > 200) {
-        throw new Error(localize('Duration must be between 1 and 200 ticks.'));
+      if (!tradeDurationOption) {
+        throw new Error(localize('The selected duration unit is not available for this contract.'));
+      }
+      if (!Number.isInteger(tradeDuration) ||
+        tradeDuration < tradeDurationOption.min ||
+        tradeDuration > tradeDurationOption.max) {
+        throw new Error(localize('Duration must be between {{min}} and {{max}} {{unit}}.', {
+          min: tradeDurationOption.min,
+          max: tradeDurationOption.max,
+          unit: tradeDurationOption.label,
+        }));
       }
       if (!Number.isFinite(multiplier) || multiplier < 1) {
         throw new Error(localize('Martingale multiplier must be at least 1.'));
       }
-      if (!Number.isInteger(parsedTradesPerMinute) ||
-        parsedTradesPerMinute < AUTO_TRADING_SCHEDULE_LIMITS.minTradesPerMinute ||
-        parsedTradesPerMinute > AUTO_TRADING_SCHEDULE_LIMITS.maxTradesPerMinute) {
-        throw new Error(localize('Trades per minute must be between {{min}} and {{max}}.', {
-          min: AUTO_TRADING_SCHEDULE_LIMITS.minTradesPerMinute,
-          max: AUTO_TRADING_SCHEDULE_LIMITS.maxTradesPerMinute,
+      if (!Number.isInteger(parsedTradeIntervalSeconds) ||
+        parsedTradeIntervalSeconds < AUTO_TRADING_SCHEDULE_LIMITS.minTradeIntervalSeconds ||
+        parsedTradeIntervalSeconds > AUTO_TRADING_SCHEDULE_LIMITS.maxTradeIntervalSeconds) {
+        throw new Error(localize('Seconds between bot trades must be between {{min}} and {{max}}.', {
+          min: AUTO_TRADING_SCHEDULE_LIMITS.minTradeIntervalSeconds,
+          max: AUTO_TRADING_SCHEDULE_LIMITS.maxTradeIntervalSeconds,
         }));
       }
-      if (!Number.isInteger(parsedRunDurationHours) ||
-        parsedRunDurationHours < AUTO_TRADING_SCHEDULE_LIMITS.minDurationHours ||
-        parsedRunDurationHours > AUTO_TRADING_SCHEDULE_LIMITS.maxDurationHours) {
-        throw new Error(localize('Run duration must be between {{min}} and {{max}} hours.', {
-          min: AUTO_TRADING_SCHEDULE_LIMITS.minDurationHours,
-          max: AUTO_TRADING_SCHEDULE_LIMITS.maxDurationHours,
+      if (!Number.isInteger(parsedRunDuration) || !Number.isInteger(parsedRunDurationMinutes) ||
+        parsedRunDurationMinutes < AUTO_TRADING_SCHEDULE_LIMITS.minDurationMinutes ||
+        parsedRunDurationMinutes > AUTO_TRADING_SCHEDULE_LIMITS.maxDurationMinutes) {
+        throw new Error(localize('Run duration must be between {{min}} and {{max}} {{unit}}.', {
+          min: runDurationUnit === 'hours'
+            ? AUTO_TRADING_SCHEDULE_LIMITS.minDurationHours
+            : AUTO_TRADING_SCHEDULE_LIMITS.minDurationMinutes,
+          max: runDurationUnit === 'hours'
+            ? AUTO_TRADING_SCHEDULE_LIMITS.maxDurationHours
+            : AUTO_TRADING_SCHEDULE_LIMITS.maxDurationMinutes,
+          unit: runDurationUnit,
         }));
+      }
+      if (parsedTradeIntervalSeconds >= parsedRunDurationMinutes * 60) {
+        throw new Error(localize('The trade interval must be shorter than the run duration.'));
       }
       if (!tradingWs?.isConnected || !tradingIsConnected) {
         throw new Error(localize('Connect to the live market before starting a scanner session.'));
@@ -1106,17 +1247,17 @@ export function useDigitsTrading({
     }
 
     const session = { stopRequested: false, scanOnly };
-    // Keep minute limits aligned to this session's start time.
     const scheduleStartedAt = Date.now();
-    const scheduleDeadlineAt = scheduleStartedAt + parsedRunDurationHours * 60 * 60 * 1000;
+    const scheduleDeadlineAt = scheduleStartedAt + parsedRunDurationMinutes * 60_000;
+    const tradeIntervalMs = parsedTradeIntervalSeconds * 1000;
+    let nextTradeAt = scheduleStartedAt + tradeIntervalMs;
     autoSessionRef.current = session;
     setAutoTradingSchedule({
-      tradesPerMinute: parsedTradesPerMinute,
-      durationHours: parsedRunDurationHours,
+      tradeIntervalSeconds: parsedTradeIntervalSeconds,
+      durationMinutes: parsedRunDurationMinutes,
       deadlineAt: scheduleDeadlineAt,
-      tradesInCurrentMinute: 0,
-      waitingForNextMinute: false,
-      nextIntervalAt: null,
+      waitingForNextInterval: true,
+      nextIntervalAt: nextTradeAt,
     });
     setThresholdResult(null);
     setAutoTradingStatus('scanning');
@@ -1171,62 +1312,50 @@ export function useDigitsTrading({
         )
       : null;
     let scanNumber = 0;
-    let minuteWindowIndex = 0;
-    const tradesByMinute = new Map<number, number>();
-
-    const updateMinuteWindow = () => {
-      const currentMinuteWindow = Math.floor(
-        (Date.now() - scheduleStartedAt) / 60_000
-      );
-      if (currentMinuteWindow === minuteWindowIndex) return;
-      minuteWindowIndex = currentMinuteWindow;
-      setAutoTradingSchedule((schedule) =>
-        schedule
-          ? {
-              ...schedule,
-              tradesInCurrentMinute: tradesByMinute.get(minuteWindowIndex) ?? 0,
-            }
-          : null
-      );
-    };
-
-    const scheduleTicker = setInterval(updateMinuteWindow, 1000);
     const waitForScheduledSlot = async (): Promise<boolean> => {
-      let waitingForNextMinute = false;
+      let waitingForNextInterval = false;
       while (!session.stopRequested) {
         const now = Date.now();
         if (now >= scheduleDeadlineAt) return false;
-        updateMinuteWindow();
-        const tradesThisMinute = tradesByMinute.get(minuteWindowIndex) ?? 0;
-        if (tradesThisMinute < parsedTradesPerMinute) {
-          if (waitingForNextMinute) {
-            setAutoTradingSchedule((schedule) =>
-              schedule
-                ? { ...schedule, waitingForNextMinute: false, nextIntervalAt: null }
-                : null
-            );
-          }
-          return true;
-        }
-        const nextMinuteAt = scheduleStartedAt + (minuteWindowIndex + 1) * 60_000;
-        if (!waitingForNextMinute) {
-          waitingForNextMinute = true;
+        if (now >= nextTradeAt) {
           setAutoTradingSchedule((schedule) =>
             schedule
-              ? { ...schedule, waitingForNextMinute: true, nextIntervalAt: nextMinuteAt }
+              ? { ...schedule, waitingForNextInterval: false, nextIntervalAt: null }
+              : null
+          );
+          return true;
+        }
+
+        if (!waitingForNextInterval) {
+          waitingForNextInterval = true;
+          setAutoTradingSchedule((schedule) =>
+            schedule
+              ? { ...schedule, waitingForNextInterval: true, nextIntervalAt: nextTradeAt }
               : null
           );
         }
 
         const waitMs = Math.max(
           1,
-          Math.min(nextMinuteAt, scheduleDeadlineAt) - Date.now()
+          Math.min(nextTradeAt, scheduleDeadlineAt) - Date.now()
         );
         await new Promise((resolve) =>
           setTimeout(resolve, Math.min(CONNECTION_POLL_INTERVAL_MS, waitMs))
         );
       }
       return false;
+    };
+    const scheduleNextTradeInterval = () => {
+      nextTradeAt = Date.now() + tradeIntervalMs;
+      setAutoTradingSchedule((schedule) =>
+        schedule
+          ? {
+              ...schedule,
+              waitingForNextInterval: true,
+              nextIntervalAt: nextTradeAt,
+            }
+          : null
+      );
     };
 
     const scanForMarket = async (): Promise<ScannedMarketSelection | null> => {
@@ -1257,9 +1386,12 @@ export function useDigitsTrading({
           throw new Error(localize('No open, unsuspended continuous indices are available to scan.'));
         }
         const totalMarkets = eligibleMarkets.length;
+        const scanWindowMs = getMarketScanWindowMs();
+        const scanDeadlineAt = Date.now() + MARKET_SCAN_MAX_TIMEOUT_MS;
         setAutoTradingScanProgress({
           phase: 'scanning',
           scanOnly,
+          scanDeadlineAt,
           historyLoadedMarkets: 0,
           totalMarkets,
           unavailableMarkets: 0,
@@ -1282,7 +1414,7 @@ export function useDigitsTrading({
           tradingWs,
           eligibleMarkets,
           activeStrategy,
-          getMarketScanWindowMs(),
+          scanWindowMs,
           () => session.stopRequested || Date.now() >= scheduleDeadlineAt,
           subscribeToActiveTicks,
           marketHistoryCache,
@@ -1353,7 +1485,7 @@ export function useDigitsTrading({
           progress?.phase === 'evaluating'
             ? {
                 ...progress,
-                evaluatedCandidates: scanResult.candidates.length,
+                evaluatedCandidates: scanResult.evaluatedCandidateCount,
                 eligibleCandidates: recoveryCandidates.length,
                 prediction: bestAvailableCandidate
                   ? getCandidatePrediction(bestAvailableCandidate, scanNumber)
@@ -1457,8 +1589,10 @@ export function useDigitsTrading({
 
     try {
       while (!session.stopRequested) {
-        const hasScheduledSlot = await waitForScheduledSlot();
-        if (!hasScheduledSlot) break;
+        if (scanOnly) {
+          const hasScheduledSlot = await waitForScheduledSlot();
+          if (!hasScheduledSlot) break;
+        }
         const selection = await scanForMarket();
         if (!selection) break;
         const { candidate, qualified } = selection;
@@ -1488,6 +1622,7 @@ export function useDigitsTrading({
             setTimeout(resolve, getMarketScanWindowMs())
           );
           if (session.stopRequested) break;
+          scheduleNextTradeInterval();
           continue;
         }
         const market = candidate.symbol;
@@ -1499,6 +1634,9 @@ export function useDigitsTrading({
         );
         if (!connected) break;
 
+        const hasScheduledSlot = await waitForScheduledSlot();
+        if (!hasScheduledSlot) break;
+
         const barrier = candidate.barrier ?? undefined;
         const proposalParams = {
           proposal: 1,
@@ -1508,7 +1646,7 @@ export function useDigitsTrading({
           currency: 'USD',
           underlying_symbol: market.underlying_symbol,
           duration: tradeDuration,
-          duration_unit: 't',
+          duration_unit: tradeDurationUnit,
           ...(barrier !== undefined ? { barrier } : {}),
         };
         let proposalResponse: ProposalResponse;
@@ -1564,8 +1702,6 @@ export function useDigitsTrading({
           throw new Error(localize('The scanner could not score a valid market proposal.'));
         }
         useScannedMarket(refreshedCandidate);
-        const hasPurchaseSlot = await waitForScheduledSlot();
-        if (!hasPurchaseSlot) break;
         if (!tradingWs.isConnected) {
           const reconnected = await waitForConnection(
             tradingWs,
@@ -1589,7 +1725,6 @@ export function useDigitsTrading({
         });
         let purchase: Awaited<ReturnType<typeof buyWithProposal>>;
         let purchaseError: unknown = null;
-        const purchaseStartedAt = Date.now();
         try {
           purchase = await buyWithProposal({
             id: quote.id,
@@ -1619,26 +1754,11 @@ export function useDigitsTrading({
         }
         clearBuyResult();
         setAutoTradingScanProgress(null);
+        scheduleNextTradeInterval();
         lastSelectedCandidateKey = getScanCandidateKey(
           candidate.symbol.underlying_symbol,
           candidate.contractMode,
           candidate.barrier
-        );
-        const purchaseMinute = Math.floor(
-          (purchaseStartedAt - scheduleStartedAt) / 60_000
-        );
-        tradesByMinute.set(
-          purchaseMinute,
-          (tradesByMinute.get(purchaseMinute) ?? 0) + 1
-        );
-        updateMinuteWindow();
-        setAutoTradingSchedule((schedule) =>
-          schedule
-            ? {
-                ...schedule,
-                tradesInCurrentMinute: tradesByMinute.get(minuteWindowIndex) ?? 0,
-              }
-            : null
         );
 
         const tradeGeneration = autoSessionStatsRef.current.generation;
@@ -1706,7 +1826,6 @@ export function useDigitsTrading({
       const message = error instanceof Error ? error.message : localize('Auto-trading stopped unexpectedly.');
       toast.error(localize('Auto-trading stopped'), { description: message });
     } finally {
-      clearInterval(scheduleTicker);
       autoSessionRef.current = null;
       setAutoTradingScanProgress(null);
       setAutoTradingSchedule(null);
@@ -1716,6 +1835,8 @@ export function useDigitsTrading({
     buyWithProposal,
     clearBuyResult,
     duration,
+    durationOptions,
+    durationUnit,
     isAuthenticated,
     localize,
     martingaleMode,
@@ -1727,8 +1848,9 @@ export function useDigitsTrading({
     stopAutoTrading,
     stopLoss,
     takeProfit,
-    tradesPerMinute,
-    runDurationHours,
+    tradeIntervalSeconds,
+    runDuration,
+    runDurationUnit,
     tradingIsConnected,
     tradingWs,
   ]);
@@ -1740,6 +1862,7 @@ export function useDigitsTrading({
     symbols,
     activeSymbol,
     selectSymbol,
+    durationOptions,
     currentTick,
     lastDigit,
     digitStats,
@@ -1754,7 +1877,9 @@ export function useDigitsTrading({
     setStake,
     duration,
     setDuration,
-    durationLimits,
+    durationLimits: selectedDurationLimits,
+    durationUnit,
+    setDurationUnit,
     defaultStake,
     proposal,
     isProposalLoading: isConnected && proposalParams !== null && proposal === null,
@@ -1786,11 +1911,13 @@ export function useDigitsTrading({
     autoTradingProfit,
     autoTradingMarket,
     autoTradingEstimatedWinRate,
-    autoTradingScanProgress,
-    tradesPerMinute,
-    setTradesPerMinute,
-    runDurationHours,
-    setRunDurationHours,
+    autoTradingScanProgressStore,
+    tradeIntervalSeconds,
+    setTradeIntervalSeconds,
+    runDuration,
+    setRunDuration,
+    runDurationUnit,
+    setRunDurationUnit,
     autoTradingSchedule,
     stopAutoTrading,
   };

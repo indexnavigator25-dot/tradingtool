@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { DurationUnitSelect } from '@/components/custom/duration-unit-select';
 import { TradeTypeChips } from '@/components/custom/trade-type-chips';
 import { SymbolSelector } from '@/components/custom/symbol-selector';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
@@ -50,6 +51,7 @@ import type { ActiveSymbol, Tick, ProposalInfo, DurationLimits } from '@deriv/co
 import { CurrentTickDisplay } from './current-tick-display';
 import { DigitStatsBar } from './digit-stats-bar';
 import type { ContractMode, TradeType, DigitStats } from '../lib/types';
+import type { DurationOption, TradeDurationUnit } from '@/lib/duration-utils';
 import type { ControlKey, DigitsAppConfig, StyleVariant } from '../lib/app-config';
 
 /** Human labels shown on each draggable block in rearrange mode. */
@@ -215,6 +217,9 @@ export interface ConfigurableDigitsControlsProps {
   duration: number;
   onDurationChange: (value: number) => void;
   durationLimits: DurationLimits;
+  durationUnit: TradeDurationUnit;
+  onDurationUnitChange: (value: TradeDurationUnit) => void;
+  durationOptions: DurationOption[];
   proposal: ProposalInfo | null;
   isProposalLoading: boolean;
   onBuy: () => void;
@@ -268,6 +273,9 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
     duration,
     onDurationChange,
     durationLimits,
+    durationUnit,
+    onDurationUnitChange,
+    durationOptions,
     proposal,
     isProposalLoading,
     onBuy,
@@ -298,7 +306,7 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
 
   useEffect(() => {
     setDurationDraft(String(duration));
-  }, [duration]);
+  }, [duration, durationUnit]);
 
   const rearrange = useRearrangeDrag<ControlKey>(config.order, (next) => onReorder?.(next));
 
@@ -773,7 +781,6 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
   };
 
   // ── Duration (3 styles) ─────────────────────────────────────────────────
-  // Real control = ticks <Input>.
   const renderDuration = () => {
     const clamp = (amount: number) => Math.min(durationLimits.max, Math.max(durationLimits.min, amount));
     const setDurationNum = (amount: number) => onDurationChange(clamp(amount));
@@ -789,22 +796,29 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
       if (isDurationValid) onDurationChange(parsedDuration);
     };
     const durationInput = (extraClass?: string) => (
-      <Input
-        id="duration"
-        type="number"
-        value={durationDraft}
-        onChange={(event) => updateDurationDraft(event.target.value)}
-        onBlur={commitDurationDraft}
-        onKeyDown={(event) => {
-          if (['e', 'E', '+', '-'].includes(event.key)) event.preventDefault();
-        }}
-        min={durationLimits.min}
-        max={durationLimits.max}
-        step={1}
-        labelRight={localize('Ticks')}
-        className={extraClass}
-        disabled={isAutoTrading}
-      />
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <Input
+          id="duration"
+          type="number"
+          value={durationDraft}
+          onChange={(event) => updateDurationDraft(event.target.value)}
+          onBlur={commitDurationDraft}
+          onKeyDown={(event) => {
+            if (['e', 'E', '+', '-'].includes(event.key)) event.preventDefault();
+          }}
+          min={durationLimits.min}
+          max={durationLimits.max}
+          step={1}
+          className={cn('min-w-0', extraClass)}
+          disabled={isAutoTrading}
+        />
+        <DurationUnitSelect
+          durationUnit={durationUnit}
+          durationOptions={durationOptions}
+          onDurationUnitChange={onDurationUnitChange}
+          disabled={isAutoTrading}
+        />
+      </div>
     );
 
     const variants: Record<StyleVariant, () => React.ReactNode> = {
