@@ -1,47 +1,92 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowUpRight, BarChart3, Bot, Zap } from 'lucide-react';
+import { ArrowUpRight, BarChart3, Bot, ChevronRight, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
 import { compileUserTradingStrategy, type StrategyCompilation } from '@/lib/user-trading-strategy';
 
 export interface StrategyTemplate {
   id: string;
-  group: 'A' | 'B' | 'C';
+  group: 'A' | 'B' | 'C' | 'D';
   name: string;
   contracts: string[];
   description: string;
 }
 
-const STRATEGY_TEMPLATES: StrategyTemplate[] = [
+interface StrategyGroupTemplate {
+  id: string;
+  group: StrategyTemplate['group'];
+  name: string;
+  summary: string;
+  contracts: string[];
+  contractPrompt: string;
+  entryLogics: Array<{ id: string; label: string; prompt: string }>;
+}
+
+const STRATEGY_TEMPLATES: StrategyGroupTemplate[] = [
   {
     id: 'group-a',
     group: 'A',
     name: 'Group A',
+    summary: 'Broad digit contracts: over, under, and differs.',
     contracts: ['Over 0', 'Under 9', 'Differs from 5'],
-    description: 'over 0 or under 9 or differs from 5 after 2 consecutive losing digits',
+    contractPrompt: 'over 0 or under 9 or differs from 5',
+    entryLogics: [
+      { id: 'last-digit-5', label: 'Last digit is 5', prompt: 'when the last digit is 5' },
+      { id: 'two-losses', label: '2 consecutive losing digits', prompt: 'after 2 consecutive losing digits' },
+    ],
   },
   {
     id: 'group-b',
     group: 'B',
     name: 'Group B',
+    summary: 'Directional contracts for digits over 1 or under 8.',
     contracts: ['Over 1', 'Under 8'],
-    description: 'over 1 or under 8 after 2 consecutive losing digits',
+    contractPrompt: 'over 1 or under 8',
+    entryLogics: [
+      { id: 'three-even', label: '3 consecutive even digits', prompt: 'after 3 consecutive even digits' },
+      { id: 'sequence-123', label: 'Sequence 1, 2, 3', prompt: 'after the sequence 1, 2, 3' },
+    ],
   },
   {
     id: 'group-c',
     group: 'C',
     name: 'Group C',
+    summary: 'Parity contracts for even and odd outcomes.',
     contracts: ['Even', 'Odd'],
-    description: 'even or odd after 2 consecutive losing digits',
+    contractPrompt: 'even or odd',
+    entryLogics: [
+      { id: 'two-even', label: '2 consecutive even digits', prompt: 'after 2 consecutive even digits' },
+      { id: 'two-odd', label: '2 consecutive odd digits', prompt: 'after 2 consecutive odd digits' },
+    ],
+  },
+  {
+    id: 'group-d',
+    group: 'D',
+    name: 'Group D',
+    summary: 'Over 5 + Under 4 open together. Digits 4 or 5 lose both; bot thresholds use combined profit/loss.',
+    contracts: ['Over 5', 'Under 4'],
+    contractPrompt: 'over 5 and under 4',
+    entryLogics: [
+      { id: 'three-low', label: '3 consecutive low digits', prompt: 'after 3 consecutive low digits' },
+      { id: 'three-high', label: '3 consecutive high digits', prompt: 'after 3 consecutive high digits' },
+    ],
   },
 ];
 
-const STRATEGY_CARD_TONES: Record<StrategyTemplate['group'], `chart-${1 | 2 | 3}`> = {
+const STRATEGY_CARD_TONES: Record<StrategyTemplate['group'], `chart-${1 | 2 | 3 | 4}`> = {
   A: 'chart-1',
   B: 'chart-2',
   C: 'chart-3',
+  D: 'chart-4',
 };
 
 interface StrategiesLibraryProps {
@@ -59,12 +104,14 @@ export function StrategiesLibrary({
 }: StrategiesLibraryProps) {
   const { localize, locale } = useAppTranslations();
   const [query, setQuery] = useState('');
+  const [openGroup, setOpenGroup] = useState<StrategyTemplate['group'] | null>(null);
   const [promptFormOpen, setPromptFormOpen] = useState(false);
   const [botName, setBotName] = useState('');
   const [botPrompt, setBotPrompt] = useState('');
   const [compilation, setCompilation] = useState<StrategyCompilation | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const selectedGroup = STRATEGY_TEMPLATES.find((group) => group.group === openGroup) ?? null;
 
   return (
     <section
@@ -217,64 +264,118 @@ export function StrategiesLibrary({
         </section>
       )}
 
-      <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         {STRATEGY_TEMPLATES.map((group) => (
           <article
             key={group.id}
             data-card-tone={STRATEGY_CARD_TONES[group.group]}
-            className="flex min-w-0 flex-col rounded-xl border border-border/80 bg-card p-4 shadow-sm sm:p-5"
+            className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-                  <Zap className="h-5 w-5" />
-                </span>
-                <div>
-                  <h2 className="text-base font-bold text-foreground">{localize(group.name)}</h2>
-                  <p className="text-xs text-muted-foreground">
-                    {localize('{{count}} directions', { count: group.contracts.length })}
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary">
-                {localize('Group {{group}}', { group: group.group })}
-              </span>
-            </div>
-
-            <div className="mt-4">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {localize('Contract directions')}
-              </p>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {group.contracts.map((contract) => (
-                  <li
-                    key={contract}
-                    className="rounded-full border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground"
-                  >
-                    {localize(contract)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <p className="mt-4 min-h-10 text-xs leading-relaxed text-muted-foreground">
-              {localize('The scanner compares these directions across markets and selects the best eligible market and contract.')}
-            </p>
-            <p className="mt-3 text-xs text-muted-foreground">
-              {localize('Entry: after 2 consecutive losing digits')}
-            </p>
-
-            <Button
+            <button
               type="button"
-              className="mt-4 w-full"
-              onClick={() => onUseTemplate(group)}
+              aria-haspopup="dialog"
+              className="flex w-full flex-col items-stretch gap-3 p-4 text-left transition-colors hover:bg-primary/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:p-5"
+              onClick={() => setOpenGroup(group.group)}
             >
-              {localize('Select group')}
-              <ArrowUpRight />
-            </Button>
+              <span className="flex items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
+                    <Zap className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-base font-bold text-foreground">
+                      {localize(group.name)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {localize('Group {{group}}', { group: group.group })}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </span>
+              <span className="block border-t border-border/70 pt-3">
+                <span className="block text-xs leading-relaxed text-muted-foreground">
+                  {localize(group.summary)}
+                </span>
+                <span className="mt-2 flex flex-wrap gap-1.5">
+                  {group.contracts.map((contract) => (
+                    <span
+                      key={contract}
+                      className="rounded-full border border-primary/20 bg-primary/[0.06] px-2 py-1 text-[10px] font-semibold text-foreground"
+                    >
+                      {localize(contract)}
+                    </span>
+                  ))}
+                </span>
+              </span>
+            </button>
           </article>
         ))}
       </div>
+
+      <Dialog
+        open={selectedGroup !== null}
+        onOpenChange={(open) => {
+          if (!open) setOpenGroup(null);
+        }}
+      >
+        <DialogContent className="w-[calc(100%-2rem)] max-w-md overflow-visible rounded-2xl bg-card p-0 text-foreground sm:rounded-2xl">
+          {selectedGroup && (
+            <div className="relative px-5 pb-5 pt-10 sm:px-7 sm:pb-7">
+              <div className="absolute -top-8 left-1/2 -translate-x-1/2">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-primary/70 bg-card text-primary shadow-xl">
+                  <Zap className="h-8 w-8" />
+                </div>
+              </div>
+              <DialogHeader className="space-y-2 text-center">
+                <DialogTitle className="text-xl font-extrabold tracking-tight sm:text-2xl">
+                  {localize('Choose entry logic')}
+                </DialogTitle>
+                <DialogDescription>
+                  {localize('Choose a starter logic for Group {{group}}.', {
+                    group: selectedGroup.group,
+                  })}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="mt-5 grid gap-3">
+                {selectedGroup.entryLogics.map((logic) => (
+                  <Button
+                    key={logic.id}
+                    type="button"
+                    variant="outline"
+                    className="h-auto min-h-16 w-full justify-start whitespace-normal rounded-xl border-primary/20 bg-background/70 p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/[0.06] hover:text-foreground"
+                    onClick={() => {
+                      setOpenGroup(null);
+                      onUseTemplate({
+                        id: `${selectedGroup.id}-${logic.id}`,
+                        group: selectedGroup.group,
+                        name: `${selectedGroup.name} · ${logic.label}`,
+                        contracts: selectedGroup.contracts,
+                        description: `${selectedGroup.contractPrompt} ${logic.prompt}`,
+                      });
+                    }}
+                  >
+                    <span className="flex w-full items-center gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
+                        <Zap className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-bold text-foreground">
+                          {localize(logic.label)}
+                        </span>
+                        <span className="mt-1 block text-[10px] font-medium text-muted-foreground">
+                          {localize('Starter entry logic')}
+                        </span>
+                      </span>
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-primary" />
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <p className="mt-5 text-[11px] leading-relaxed text-muted-foreground sm:hidden">
         {localize('Templates do not guarantee results. Review risk before trading.')}

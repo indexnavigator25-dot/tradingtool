@@ -27,7 +27,11 @@ export type ContractMode =
   | 'DIGITEVEN'
   | 'DIGITODD';
 
-export type TradeType = 'matches-differs' | 'over-under' | 'even-odd';
+export type TradeType =
+  | 'matches-differs'
+  | 'over-under'
+  | 'even-odd'
+  | 'over-under-pair';
 
 export interface DigitStats {
   /** Count of each digit 0-9 from tick history */

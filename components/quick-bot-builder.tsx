@@ -9,6 +9,8 @@ import { DurationUnitSelect } from '@/components/custom/duration-unit-select';
 import { useAppTranslations } from '@/components/custom/i18n-provider';
 import {
   compileUserTradingStrategy,
+  isOverFiveUnderFourPair,
+  OVER_FIVE_UNDER_FOUR_OPTIONS,
 } from '@/lib/user-trading-strategy';
 import { TRADING_DEFAULTS } from '@/lib/trading-defaults';
 import type { DurationOption, TradeDurationUnit } from '@/lib/duration-utils';
@@ -20,19 +22,6 @@ import type {
 } from '@/lib/user-trading-strategy';
 import type { ContractMode } from '@/lib/types';
 import type { BotBuilderTemplate, SavedBot } from './strategy-builder';
-
-type ConditionKind = 'digit' | 'parity-run' | 'range-run' | 'sequence' | 'loss-run';
-type AnalysisType = 'pattern' | 'sequence';
-
-interface RuleCondition {
-  id: number;
-  kind: ConditionKind;
-  digit: string;
-  length: string;
-  parity: 'even' | 'odd';
-  range: 'high' | 'low';
-  sequence: string;
-}
 
 interface QuickBotBuilderProps {
   stake: string;
@@ -65,33 +54,6 @@ interface QuickBotBuilderProps {
   ) => Promise<void>;
 }
 
-function createCondition(id: number, kind: ConditionKind = 'parity-run'): RuleCondition {
-  return {
-    id,
-    kind,
-    digit: '3',
-    length: '2',
-    parity: 'even',
-    range: 'high',
-    sequence: '1, 2, 3',
-  };
-}
-
-function conditionDescription(condition: RuleCondition): string {
-  switch (condition.kind) {
-    case 'digit':
-      return `when the last digit is ${condition.digit}`;
-    case 'parity-run':
-      return `after ${condition.length} consecutive ${condition.parity} digits`;
-    case 'range-run':
-      return `after ${condition.length} consecutive ${condition.range} digits`;
-    case 'sequence':
-      return `after the sequence ${condition.sequence.trim()}`;
-    case 'loss-run':
-      return `after ${condition.length} consecutive losing digits`;
-  }
-}
-
 function contractDescription(
   contractMode: Exclude<ContractMode, 'DIGITMATCH'>,
   barrier: string
@@ -110,54 +72,16 @@ function contractDescription(
   }
 }
 
-const CONTRACT_DIRECTION_LABELS: Record<StrategyContractOption['contractMode'], string> = {
-  DIGITDIFF: 'Differs',
-  DIGITOVER: 'Over',
-  DIGITUNDER: 'Under',
-  DIGITEVEN: 'Even',
-  DIGITODD: 'Odd',
-};
-
 function normalizeBarrier(contractMode: Exclude<ContractMode, 'DIGITMATCH'>, value: number): number {
   const minimum = contractMode === 'DIGITUNDER' ? 1 : 0;
   const maximum = contractMode === 'DIGITOVER' ? 8 : 9;
   return Math.max(minimum, Math.min(maximum, Math.round(value)));
 }
 
-function getRuleConditions(strategy: UserTradingStrategy): RuleCondition[] {
-  return strategy.triggers.map((trigger, index): RuleCondition => {
-    const condition = createCondition(index + 1);
-    switch (trigger.kind) {
-      case 'digit':
-        return { ...condition, kind: 'digit', digit: String(trigger.digit) };
-      case 'parity-run':
-        return {
-          ...condition,
-          kind: 'parity-run',
-          parity: trigger.parity,
-          length: String(trigger.length),
-        };
-      case 'range-run':
-        return {
-          ...condition,
-          kind: 'range-run',
-          range: trigger.range,
-          length: String(trigger.length),
-        };
-      case 'sequence':
-        return {
-          ...condition,
-          kind: 'sequence',
-          sequence: trigger.digits.join(', '),
-        };
-      case 'loss-run':
-        return {
-          ...condition,
-          kind: 'loss-run',
-          length: String(trigger.length),
-        };
-    }
-  });
+function getEntryLogic(strategy: UserTradingStrategy): string {
+  return strategy.automaticConditions
+    ? ''
+    : strategy.triggers.map((trigger) => trigger.description).join(' or ');
 }
 
 export function QuickBotBuilder({
@@ -188,9 +112,7 @@ export function QuickBotBuilder({
 }: QuickBotBuilderProps) {
   const { localize } = useAppTranslations();
   const [name, setName] = useState('');
-  const [analysisType, setAnalysisType] = useState<AnalysisType>('pattern');
-  const [conditions, setConditions] = useState<RuleCondition[]>([createCondition(1)]);
-  const [nextConditionId, setNextConditionId] = useState(2);
+  const [entryLogic, setEntryLogic] = useState('');
   const [contractMode, setContractMode] =
     useState<Exclude<ContractMode, 'DIGITMATCH'>>('DIGITOVER');
   const [barrier, setBarrier] = useState('1');
@@ -220,19 +142,13 @@ export function QuickBotBuilder({
       return;
     }
 
-    const nextConditions = getRuleConditions(result.strategy);
-
-    setAnalysisType(nextConditions.every((condition) => condition.kind === 'sequence')
-      ? 'sequence'
-      : 'pattern');
-    setConditions(nextConditions);
-    setNextConditionId(nextConditions.length + 1);
+    setEntryLogic(getEntryLogic(result.strategy));
     setContractMode(result.strategy.contractMode);
     setBarrier(String(result.strategy.barrier ?? 1));
     setContractOptions(
       result.strategy.contractOptions.length > 1 ? result.strategy.contractOptions : null
     );
-    setSavedNotice(localize('Strategy loaded from Strategies. Edit its conditions, then save the bot.'));
+    setSavedNotice(localize('Strategy loaded from Strategies. Edit its entry logic, then save the bot.'));
     onTemplateApplied();
   }, [localize, onTemplateApplied, previewBot, template]);
 
@@ -252,12 +168,7 @@ export function QuickBotBuilder({
       return;
     }
 
-    const nextConditions = getRuleConditions(result.strategy);
-    setAnalysisType(nextConditions.every((condition) => condition.kind === 'sequence')
-      ? 'sequence'
-      : 'pattern');
-    setConditions(nextConditions);
-    setNextConditionId(nextConditions.length + 1);
+    setEntryLogic(getEntryLogic(result.strategy));
     setContractMode(result.strategy.contractMode);
     setBarrier(String(result.strategy.barrier ?? 1));
     setContractOptions(
@@ -287,16 +198,25 @@ export function QuickBotBuilder({
   ]);
 
   const description = useMemo(() => {
+    const isPairedContract = contractOptions !== null &&
+      isOverFiveUnderFourPair(contractOptions);
     const contract = contractOptions
       ? contractOptions
           .map((option) => contractDescription(
             option.contractMode,
             String(option.barrier ?? 1)
           ))
-          .join(' or ')
+          .join(isPairedContract ? ' and ' : ' or ')
       : contractDescription(contractMode, barrier);
-    return `${contract} · all entry conditions monitored automatically`;
-  }, [barrier, contractMode, contractOptions]);
+    const prompt = entryLogic.trim();
+    if (!prompt) return contract;
+    if (/^\d$/.test(prompt)) return `${contract} when the last digit is ${prompt}`;
+    return `${contract} ${
+      /^(?:when|after)\b/i.test(prompt) ? prompt : `when ${prompt}`
+    }`;
+  }, [barrier, contractMode, contractOptions, entryLogic]);
+  const isPairedContract = contractOptions !== null &&
+    isOverFiveUnderFourPair(contractOptions);
   const selectedContractModes = contractOptions?.map((option) => option.contractMode) ??
     [contractMode];
   const builderGroup = selectedContractModes.includes('DIGITDIFF')
@@ -323,19 +243,9 @@ export function QuickBotBuilder({
   const isRecoveryMultiplierValid = Number.isFinite(parsedRecoveryMultiplier) &&
     parsedRecoveryMultiplier > 1;
 
-  const updateCondition = (id: number, update: Partial<RuleCondition>) => {
-    setConditions((current) => current.map((condition) =>
-      condition.id === id ? { ...condition, ...update } : condition
-    ));
-    setSaveError(null);
-    setSavedNotice(null);
-  };
-
   const resetDraft = () => {
     setName('');
-    setAnalysisType('pattern');
-    setConditions([createCondition(1)]);
-    setNextConditionId(2);
+    setEntryLogic('');
     setContractMode('DIGITOVER');
     setBarrier('1');
     setContractOptions(null);
@@ -353,6 +263,11 @@ export function QuickBotBuilder({
   };
 
   const getValidatedSettings = (): SavedBotSettings | null => {
+    if (!entryLogic.trim()) {
+      setSaveError(localize('Enter the digit or pattern the scanner must use as its entry condition.'));
+      setSavedNotice(null);
+      return null;
+    }
     if (!compilation.strategy) {
       setSaveError(localize(compilation.error));
       setSavedNotice(null);
@@ -476,33 +391,6 @@ export function QuickBotBuilder({
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(250px,0.8fr)]">
         <div className="space-y-4">
           <div className="grid gap-3 rounded-lg border border-border/80 bg-card/70 p-3 sm:grid-cols-2 sm:p-4">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="quick-bot-analysis">{localize('Analysis type')}</Label>
-              <select
-                id="quick-bot-analysis"
-                value={analysisType}
-                onChange={(event) => {
-                  const nextType = event.target.value as AnalysisType;
-                  setAnalysisType(nextType);
-                  setConditions((current) => current.map((condition) =>
-                    createCondition(
-                      condition.id,
-                      nextType === 'sequence' ? 'sequence' : 'parity-run'
-                    )
-                  ));
-                  setSaveError(null);
-                  setSavedNotice(null);
-                }}
-                disabled={disabled}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-              >
-                <option value="pattern">{localize('Pattern')}</option>
-                <option value="sequence">{localize('Digit sequence')}</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid gap-3 rounded-lg border border-border/80 bg-card/70 p-3 sm:grid-cols-2 sm:p-4">
             <div className="space-y-1.5">
               <Label htmlFor="quick-bot-stake">{localize('Initial purchase · Stake')}</Label>
               <Input
@@ -559,34 +447,71 @@ export function QuickBotBuilder({
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                {localize('Entry conditions')}
+                {localize('Entry logic')}
               </h4>
               <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-primary">
                 <Sparkles className="h-3 w-3" />
-                {localize('AUTO PICK')}
+                {localize('SCANNER SELECTS MARKET')}
               </span>
             </div>
             <div className="rounded-lg border border-primary/20 bg-primary/[0.04] px-3 py-2.5">
               <p className="text-xs font-medium text-foreground">
-                {localize('All conditions are monitored automatically')}
+                {localize('The scanner finds the strongest market for your selected contract, then waits for your entry logic.')}
               </p>
               <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-                {localize('The scanner ranks every market and contract using the strongest live condition.')}
+                {localize('Enter a digit, sequence, or pattern. Use “or” to provide multiple entry points.')}
               </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="quick-bot-entry-logic">{localize('Tell the scanner when to enter')}</Label>
+              <textarea
+                id="quick-bot-entry-logic"
+                value={entryLogic}
+                onChange={(event) => {
+                  setEntryLogic(event.target.value);
+                  setSaveError(null);
+                  setSavedNotice(null);
+                }}
+                placeholder={localize('Examples: last digit is 7 or sequence 1, 2, 3 or 3 consecutive even digits')}
+                maxLength={240}
+                rows={3}
+                required
+                disabled={disabled}
+                className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+              />
             </div>
 
             <div className="space-y-3 rounded-lg border border-primary/20 bg-primary/[0.04] p-3 sm:p-4">
               <h5 className="text-xs font-semibold text-foreground">{localize('Then trade')}</h5>
+              <Button
+                type="button"
+                variant={isPairedContract ? 'default' : 'outline'}
+                className="w-full"
+                disabled={disabled}
+                onClick={() => {
+                  if (isPairedContract) {
+                    setContractOptions(null);
+                    setContractMode('DIGITOVER');
+                    setBarrier('5');
+                  } else {
+                    setContractOptions([...OVER_FIVE_UNDER_FOUR_OPTIONS]);
+                    setContractMode('DIGITOVER');
+                    setBarrier('5');
+                  }
+                  setSaveError(null);
+                  setSavedNotice(null);
+                }}
+              >
+                {localize('Trade Over 5 + Under 4 together')}
+              </Button>
               {contractOptions ? (
                 <div className="flex flex-wrap gap-2">
-                  {Array.from(new Set(contractOptions.map(
-                    (option) => CONTRACT_DIRECTION_LABELS[option.contractMode]
-                  ))).map((label) => (
+                  {contractOptions.map((option, index) => (
                     <span
-                      key={label}
+                      key={`${option.contractMode}-${option.barrier}-${index}`}
                       className="rounded-full border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground"
                     >
-                      {localize(label)}
+                      {localize(option.contractDescription)}
                     </span>
                   ))}
                 </div>

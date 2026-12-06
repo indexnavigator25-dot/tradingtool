@@ -93,6 +93,7 @@ function getDigitTradeTypeOptions(
     { value: 'matches-differs', label: localize('Differs') },
     { value: 'over-under', label: localize('Over/Under') },
     { value: 'even-odd', label: localize('Even/Odd') },
+    { value: 'over-under-pair', label: localize('Over 5 + Under 4') },
   ];
 }
 
@@ -343,6 +344,12 @@ export interface DigitsViewProps {
   contractMode: ContractMode;
   setContractMode: (mode: ContractMode) => void;
   selectedDigit: number | null;
+  setSelectedDigit: (digit: number) => void;
+  pairedProposals: {
+    overFive: ProposalInfo | null;
+    underFour: ProposalInfo | null;
+  };
+  isPairedProposalLoading: boolean;
   stake: string;
   setStake: (value: string) => void;
   duration: number;
@@ -430,6 +437,9 @@ export const DigitsView = memo(function DigitsView({
   contractMode,
   setContractMode,
   selectedDigit,
+  setSelectedDigit,
+  pairedProposals,
+  isPairedProposalLoading,
   stake,
   setStake,
   duration,
@@ -794,6 +804,9 @@ export const DigitsView = memo(function DigitsView({
         contractMode={contractMode}
         onContractModeChange={setContractMode}
         selectedDigit={selectedDigit}
+        onDigitSelect={contractMode === 'DIGITDIFF' ? setSelectedDigit : undefined}
+        pairedProposals={pairedProposals}
+        isPairedProposalLoading={isPairedProposalLoading}
         stake={stake}
         onStakeChange={setStake}
         duration={duration}
@@ -820,6 +833,9 @@ export const DigitsView = memo(function DigitsView({
   const renderTradeControls = (mobile: boolean) => (
     <TradeControls
       contractMode={contractMode}
+      pairedTrade={tradeType === 'over-under-pair'}
+      pairedProposals={pairedProposals}
+      isPairedProposalLoading={isPairedProposalLoading}
       selectedDigit={selectedDigit}
       isConnected={isConnected}
       stake={stake}
@@ -1181,6 +1197,7 @@ export const DigitsView = memo(function DigitsView({
                           digitStats={digitStats}
                           selectedDigit={selectedDigit}
                           lastDigit={lastDigit}
+                          onDigitSelect={contractMode === 'DIGITDIFF' ? setSelectedDigit : undefined}
                           headerRight={
                             <CurrentTickDisplay
                               tick={currentTick}
@@ -1313,6 +1330,7 @@ export const DigitsView = memo(function DigitsView({
                         digitStats={digitStats}
                         selectedDigit={selectedDigit}
                         lastDigit={lastDigit}
+                        onDigitSelect={contractMode === 'DIGITDIFF' ? setSelectedDigit : undefined}
                         headerRight={
                           <CurrentTickDisplay
                             tick={currentTick}
@@ -1414,6 +1432,12 @@ export const DigitsView = memo(function DigitsView({
             onBuy={handleBuy}
             isBuying={isBuying}
             autoTradingStatus={autoTradingStatus}
+            isInputValid={!(contractMode === 'DIGITDIFF' && selectedDigit === null) &&
+              (tradeType !== 'over-under-pair' ||
+                (!!pairedProposals.overFive && !!pairedProposals.underFour))}
+            manualLabel={tradeType === 'over-under-pair'
+              ? localize('Buy both contracts')
+              : undefined}
           />
         </PinnedBuyBar>
       ) : inFlowFooter ? (

@@ -40,6 +40,8 @@ import {
   createStrategyRecoveryState,
   evaluateUserTradingStrategyDetailed,
   getStrategyGroup,
+  isOverFiveUnderFourPair,
+  OVER_FIVE_UNDER_FOUR_OPTIONS,
 } from '../lib/user-trading-strategy';
 import type {
   SavedBotSettings,
@@ -132,6 +134,7 @@ interface PendingTradeSettlement {
   status: 'pending' | 'settled' | 'failed';
   settledProfit: number | null;
   error: unknown;
+  contractIds: number[];
   marketName: string;
   generation: number;
   completion: Promise<void>;
@@ -813,6 +816,12 @@ interface UseDigitsTradingReturn {
   contractMode: ContractMode;
   setContractMode: (mode: ContractMode) => void;
   selectedDigit: number | null;
+  setSelectedDigit: (digit: number) => void;
+  pairedProposals: {
+    overFive: ProposalInfo | null;
+    underFour: ProposalInfo | null;
+  };
+  isPairedProposalLoading: boolean;
   contractsAvailable: boolean;
   pipSize: number;
   stake: string;
@@ -1060,6 +1069,9 @@ export function useDigitsTrading({
       case 'even-odd':
         setContractMode('DIGITEVEN');
         break;
+      case 'over-under-pair':
+        setContractMode('DIGITOVER');
+        break;
     }
   }, [setContractMode]);
 
@@ -1095,14 +1107,15 @@ export function useDigitsTrading({
     isBuying,
     buyResult,
     buyError,
-    clearBuyResult,
+    clearBuyResult: clearSingleBuyResult,
   } = useBuy(tradingWs, tradingIsConnected);
+  const [isBuyingPairedTrade, setIsBuyingPairedTrade] = useState(false);
 
   // Null out params while a buy is in-flight — forces useProposal to unsubscribe
   // the consumed proposal ID. When isBuying flips back to false, the memo returns
   // real params and useProposal re-subscribes to get a fresh proposal.
   const proposalParams: ProposalParams | null = useMemo(() => {
-    if (isBuying || !activeSymbol) return null;
+    if (isBuying || tradeType === 'over-under-pair' || !activeSymbol) return null;
     if (contractMode === 'DIGITDIFF' && selectedDigit === null) return null;
     const stakeNum = parseFloat(stake);
     if (!stakeNum || stakeNum <= 0) return null;
@@ -1119,13 +1132,103 @@ export function useDigitsTrading({
       currency: 'USD',
       ...(barrier !== undefined ? { barrier } : {}),
     };
-  }, [activeSymbol, contractMode, stake, duration, durationUnit, selectedDigit, isBuying]);
+  }, [activeSymbol, contractMode, stake, duration, durationUnit, selectedDigit, isBuying, tradeType]);
 
   const { proposal } = useProposal(tradingWs, tradingIsConnected, proposalParams);
+
+  const pairedProposalParams = useMemo(() => {
+    if (
+      tradeType !== 'over-under-pair' ||
+      !activeSymbol ||
+      isBuying ||
+      isBuyingPairedTrade
+    ) return null;
+    const stakeNum = parseFloat(stake);
+    if (!stakeNum || stakeNum <= 0) return null;
+    return OVER_FIVE_UNDER_FOUR_OPTIONS.map((option): ProposalParams => ({
+      contractType: option.contractMode,
+      symbol: activeSymbol.underlying_symbol,
+      amount: stakeNum,
+      duration,
+      durationUnit,
+      basis: 'stake',
+      currency: 'USD',
+      barrier: option.barrier ?? undefined,
+    }));
+  }, [activeSymbol, duration, durationUnit, isBuying, isBuyingPairedTrade, stake, tradeType]);
+  const { proposal: overFiveProposal } = useProposal(
+    tradingWs,
+    tradingIsConnected,
+    pairedProposalParams?.[0] ?? null
+  );
+  const { proposal: underFourProposal } = useProposal(
+    tradingWs,
+    tradingIsConnected,
+    pairedProposalParams?.[1] ?? null
+  );
+  const pairedProposals = {
+    overFive: overFiveProposal,
+    underFour: underFourProposal,
+  };
+  const isPairedProposalLoading = tradeType === 'over-under-pair' &&
+    pairedProposalParams !== null &&
+    (!overFiveProposal || !underFourProposal);
+
+  const {
+    buyContract: buyOverFiveWithProposal,
+    isBuying: isBuyingOverFive,
+    buyResult: overFiveBuyResult,
+    buyError: overFiveBuyError,
+    clearBuyResult: clearOverFiveBuyResult,
+  } = useBuy(tradingWs, tradingIsConnected);
+  const {
+    buyContract: buyUnderFourWithProposal,
+    isBuying: isBuyingUnderFour,
+    buyResult: underFourBuyResult,
+    buyError: underFourBuyError,
+    clearBuyResult: clearUnderFourBuyResult,
+  } = useBuy(tradingWs, tradingIsConnected);
+
+  const clearBuyResult = useCallback(() => {
+    clearSingleBuyResult();
+    clearOverFiveBuyResult();
+    clearUnderFourBuyResult();
+  }, [clearOverFiveBuyResult, clearSingleBuyResult, clearUnderFourBuyResult]);
 
   const buyContract = useCallback(async () => {
     if (autoSessionRef.current) {
       stopAutoTrading();
+      return;
+    }
+    if (tradeType === 'over-under-pair') {
+      if (!tradingWs?.isConnected || !overFiveProposal || !underFourProposal) {
+        toast.error(localize('Both paired contract quotes must be ready before purchasing.'));
+        return;
+      }
+
+      setIsBuyingPairedTrade(true);
+      let overFiveResult: BuyResult | null = null;
+      let underFourResult: BuyResult | null = null;
+      try {
+        [overFiveResult, underFourResult] = await Promise.all([
+          buyOverFiveWithProposal(overFiveProposal),
+          buyUnderFourWithProposal(underFourProposal),
+        ]);
+      } finally {
+        setIsBuyingPairedTrade(false);
+      }
+      clearBuyResult();
+      if (overFiveResult && underFourResult) {
+        toast.success(localize('Both contracts were purchased.'));
+      } else if (overFiveResult || underFourResult) {
+        toast.error(localize('Only one contract in the pair was purchased.'), {
+          description: localize('Check open positions before placing another paired trade.'),
+        });
+      } else {
+        toast.error(localize('The paired purchase could not be completed.'), {
+          description: localize('Review your account and try again.'),
+        });
+      }
       return;
     }
     if (!tradingWs?.isConnected || !proposal?.id) {
@@ -1149,7 +1252,19 @@ export function useDigitsTrading({
         description: error instanceof Error ? error.message : localize('The purchase could not be completed.'),
       });
     }
-  }, [buyWithProposal, localize, proposal, stopAutoTrading, tradingWs]);
+  }, [
+    buyOverFiveWithProposal,
+    buyUnderFourWithProposal,
+    buyWithProposal,
+    clearBuyResult,
+    localize,
+    overFiveProposal,
+    proposal,
+    stopAutoTrading,
+    tradeType,
+    tradingWs,
+    underFourProposal,
+  ]);
 
   const startAutoTrading = useCallback(async (
     strategy: UserTradingStrategy,
@@ -1176,6 +1291,7 @@ export function useDigitsTrading({
     const parsedRunDurationMinutes = parsedRunDuration *
       (runDurationUnit === 'hours' ? 60 : 1);
     const scanOnly = !isAuthenticated;
+    const pairedTrading = isOverFiveUnderFourPair(strategy.contractOptions);
     const baseStake = Number(settings.stake ?? stake);
     const tradeDuration = settings.duration ?? duration;
     const tradeDurationUnit = settings.durationUnit ?? durationUnit;
@@ -1538,10 +1654,16 @@ export function useDigitsTrading({
           : scanResult.candidates;
         const recoveryActive = recoveryState?.recoveryActive ?? false;
         const signalCandidates = candidatePool.filter((candidate) =>
-          isTradingCandidateQualified(candidate)
+          strategy.automaticConditions
+            ? isTradingCandidateQualified(candidate)
+            : candidate.ruleMatched
         );
         const recoveryCandidates = recoveryActive
-          ? signalCandidates.filter((candidate) => isRecoveryCandidateQualified(candidate))
+          ? signalCandidates.filter((candidate) =>
+              strategy.automaticConditions
+                ? isRecoveryCandidateQualified(candidate)
+                : candidate.ruleMatched
+            )
           : signalCandidates;
         const bestAvailableCandidate = recoveryCandidates.length === 0
           ? chooseBestHistoricalScanCandidate(
@@ -1568,7 +1690,8 @@ export function useDigitsTrading({
           }
         }
 
-        const fallbackCandidate = candidatePool.length > 0
+        const fallbackCandidate = (activeStrategy.automaticConditions || scanOnly) &&
+          candidatePool.length > 0
           ? chooseBestHistoricalScanCandidate(candidatePool)
           : null;
         if (fallbackCandidate) {
@@ -1600,13 +1723,13 @@ export function useDigitsTrading({
         scanNumber
       );
       setContractMode(candidate.contractMode);
-      setTradeTypeRaw(
-        candidate.contractMode === 'DIGITOVER' || candidate.contractMode === 'DIGITUNDER'
+      setTradeTypeRaw(pairedTrading
+        ? 'over-under-pair'
+        : candidate.contractMode === 'DIGITOVER' || candidate.contractMode === 'DIGITUNDER'
           ? 'over-under'
           : candidate.contractMode === 'DIGITEVEN' || candidate.contractMode === 'DIGITODD'
             ? 'even-odd'
-            : 'matches-differs'
-      );
+            : 'matches-differs');
       const marketName =
         candidate.symbol.underlying_symbol_name || candidate.symbol.underlying_symbol;
       if (candidate.barrier !== null) {
@@ -1700,25 +1823,32 @@ export function useDigitsTrading({
         if (consumePendingSettlement()) break;
         if (!updateScheduledSlotState()) continue;
 
-        const barrier = candidate.barrier ?? undefined;
-        const proposalParams = {
+        const proposalOptions = pairedTrading
+          ? OVER_FIVE_UNDER_FOUR_OPTIONS
+          : [{
+              contractMode: candidate.contractMode,
+              barrier: candidate.barrier,
+            }];
+        const proposalParams = proposalOptions.map((option) => ({
           proposal: 1,
           amount: nextStake,
           basis: 'stake',
-          contract_type: candidate.contractMode,
+          contract_type: option.contractMode,
           currency: 'USD',
           underlying_symbol: market.underlying_symbol,
           duration: tradeDuration,
           duration_unit: tradeDurationUnit,
-          ...(barrier !== undefined ? { barrier } : {}),
-        };
-        let proposalResponse: ProposalResponse;
+          ...(option.barrier !== null ? { barrier: option.barrier } : {}),
+        }));
+        let proposalResponses: ProposalResponse[];
         let connectionDropped = false;
         const removeConnectionListener = tradingWs.onConnectionStateChange((isConnected) => {
           if (!isConnected) connectionDropped = true;
         });
         try {
-          proposalResponse = await tradingWs.send<ProposalResponse>(proposalParams);
+          proposalResponses = await Promise.all(
+            proposalParams.map((params) => tradingWs.send<ProposalResponse>(params))
+          );
         } catch (error) {
           if (session.stopRequested) break;
           if (isNoReturnContractError(error)) {
@@ -1739,18 +1869,31 @@ export function useDigitsTrading({
           removeConnectionListener();
         }
         if (session.stopRequested) break;
-        const quote = proposalResponse.proposal;
-        if (!quote?.id || !Number.isFinite(quote.ask_price) || quote.ask_price <= 0) {
+        const quotes = proposalResponses.map((response) => response.proposal);
+        const quote = quotes.find((currentQuote, index) =>
+          proposalOptions[index]?.contractMode === candidate.contractMode &&
+          proposalOptions[index]?.barrier === candidate.barrier
+        );
+        if (quotes.some((currentQuote) =>
+          !currentQuote?.id ||
+          !Number.isFinite(currentQuote.ask_price) ||
+          currentQuote.ask_price <= 0
+        )) {
           throw new Error(localize('Could not get a valid proposal for the next trade.'));
         }
-        if (!Number.isFinite(quote.payout) || quote.payout <= 0) {
+        if (!quote) {
+          throw new Error(localize('The scanner could not match the selected market contract quote.'));
+        }
+        if (quotes.some((currentQuote) =>
+          !Number.isFinite(currentQuote.payout) || currentQuote.payout <= 0
+        )) {
           throw new Error(localize('The proposal did not include a valid potential payout.'));
         }
         const marketQuote = {
           askPrice: quote.ask_price,
           payout: quote.payout,
         };
-        if (qualified && (
+        if (qualified && strategy.automaticConditions && (
           !isTradingCandidateQualified(candidate, marketQuote) ||
           (
             recoveryState?.recoveryActive &&
@@ -1786,25 +1929,38 @@ export function useDigitsTrading({
         const removePurchaseConnectionListener = tradingWs.onConnectionStateChange((isConnected) => {
           if (!isConnected) connectionDroppedDuringPurchase = true;
         });
-        let purchase: Awaited<ReturnType<typeof buyWithProposal>>;
-        let purchaseError: unknown = null;
+        const purchaseOutcomes: Array<{
+          purchase: Awaited<ReturnType<typeof buyWithProposal>>;
+          error: unknown;
+        }> = [];
         try {
-          purchase = await buyWithProposal({
-            id: quote.id,
-            askPrice: quote.ask_price,
-            payout: quote.payout,
-            longcode: quote.longcode,
-            minStake: Number(quote.validation_params?.stake?.min ?? 0),
-            maxPayout: Number(quote.validation_params?.payout?.max ?? 0),
-          }, (error) => {
-            purchaseError = error;
-            return isNoReturnContractError(error);
-          });
+          purchaseOutcomes.push(...await Promise.all(quotes.map(async (currentQuote) => {
+            let purchaseError: unknown = null;
+            const purchase = await buyWithProposal({
+              id: currentQuote.id,
+              askPrice: currentQuote.ask_price,
+              payout: currentQuote.payout,
+              longcode: currentQuote.longcode,
+              minStake: Number(currentQuote.validation_params?.stake?.min ?? 0),
+              maxPayout: Number(currentQuote.validation_params?.payout?.max ?? 0),
+            }, (error) => {
+              purchaseError = error;
+              return isNoReturnContractError(error);
+            });
+            return { purchase, error: purchaseError };
+          })));
         } finally {
           removePurchaseConnectionListener();
         }
-        if (!purchase) {
-          if (isNoReturnContractError(purchaseError)) {
+        const purchases = purchaseOutcomes.flatMap(({ purchase }) =>
+          purchase ? [purchase] : []
+        );
+        if (purchases.length === 0) {
+          const purchaseErrors = purchaseOutcomes
+            .map(({ error }) => error)
+            .filter((error) => error !== null);
+          if (purchaseErrors.length > 0 &&
+            purchaseErrors.every((error) => isNoReturnContractError(error))) {
             skipUnfavorableCandidate(candidate);
             continue;
           }
@@ -1814,6 +1970,12 @@ export function useDigitsTrading({
             ));
           }
           throw new Error(localize('Trade purchase failed. Auto-trading was stopped.'));
+        }
+        if (pairedTrading && purchases.length !== proposalOptions.length) {
+          session.stopRequested = true;
+          toast.error(localize('Only one contract in the pair was purchased.'), {
+            description: localize('Auto-trading will stop after the open contract settles. Check your positions.'),
+          });
         }
         clearBuyResult();
         setAutoTradingScanProgress(null);
@@ -1825,22 +1987,24 @@ export function useDigitsTrading({
         );
 
         const tradeGeneration = autoSessionStatsRef.current.generation;
-        autoSessionStatsRef.current.tradeCount += 1;
+        autoSessionStatsRef.current.tradeCount += purchases.length;
         setAutoTradingTradeCount(autoSessionStatsRef.current.tradeCount);
         const pending: PendingTradeSettlement = {
           status: 'pending',
           settledProfit: null,
           error: null,
+          contractIds: purchases.map(({ contractId }) => contractId),
           marketName: market.underlying_symbol_name || market.underlying_symbol,
           generation: tradeGeneration,
           completion: Promise.resolve(),
         };
-        pending.completion = waitForContractSettlement(
-          tradingWs,
-          purchase.contractId
-        ).then(
-          (settledProfit) => {
-            pending.settledProfit = settledProfit;
+        pending.completion = Promise.all(pending.contractIds.map((contractId) =>
+          waitForContractSettlement(tradingWs, contractId)
+        )).then(
+          (settledProfits) => {
+            pending.settledProfit = Math.round(
+              settledProfits.reduce((total, profit) => total + profit, 0) * 100
+            ) / 100;
             pending.status = 'settled';
           },
           (error: unknown) => {
@@ -1905,6 +2069,9 @@ export function useDigitsTrading({
     contractMode,
     setContractMode,
     selectedDigit,
+    setSelectedDigit,
+    pairedProposals,
+    isPairedProposalLoading,
     contractsAvailable,
     pipSize,
     stake,
@@ -1919,9 +2086,9 @@ export function useDigitsTrading({
     isProposalLoading: isConnected && proposalParams !== null && proposal === null,
     buyContract,
     startAutoTrading,
-    isBuying,
-    buyResult,
-    buyError,
+    isBuying: isBuying || isBuyingPairedTrade || isBuyingOverFive || isBuyingUnderFour,
+    buyResult: buyResult ?? overFiveBuyResult ?? underFourBuyResult,
+    buyError: buyError ?? overFiveBuyError ?? underFourBuyError,
     clearBuyResult,
     openPositions,
     closedPositions,

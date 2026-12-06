@@ -23,6 +23,12 @@ import type { DurationOption, TradeDurationUnit } from '@/lib/duration-utils';
 
 interface TradeControlsProps {
   contractMode: ContractMode;
+  pairedTrade?: boolean;
+  pairedProposals?: {
+    overFive: ProposalInfo | null;
+    underFour: ProposalInfo | null;
+  };
+  isPairedProposalLoading?: boolean;
   selectedDigit: number | null;
   isConnected: boolean;
   stake: string;
@@ -59,6 +65,7 @@ function getContractModeOptions(
       { value: 'DIGITOVER', label: localize('Over 1') },
       { value: 'DIGITUNDER', label: localize('Under 8') },
     ],
+    'over-under-pair': [],
     'even-odd': [
       { value: 'DIGITEVEN', label: localize('Even') },
       { value: 'DIGITODD', label: localize('Odd') },
@@ -102,6 +109,7 @@ export function ContractModeSelector({
   disabled?: boolean;
 }) {
   const { localize } = useAppTranslations();
+  if (tradeType === 'over-under-pair') return <PairedContractSummary />;
   const modeOptions = getContractModeOptions(localize)[tradeType];
 
   return (
@@ -127,8 +135,30 @@ export function ContractModeSelector({
   );
 }
 
+export function PairedContractSummary() {
+  const { localize } = useAppTranslations();
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2">
+      <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-bold text-primary">
+        {localize('Over 5')}
+      </span>
+      <span className="text-xs font-semibold text-muted-foreground">+</span>
+      <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-bold text-primary">
+        {localize('Under 4')}
+      </span>
+      <span className="text-xs text-muted-foreground">
+        {localize('Two contracts')}
+      </span>
+    </div>
+  );
+}
+
 export function TradeControls({
   contractMode,
+  pairedTrade = false,
+  pairedProposals,
+  isPairedProposalLoading = false,
   selectedDigit,
   isConnected,
   stake,
@@ -177,7 +207,8 @@ export function TradeControls({
     parsedDuration <= durationLimits.max;
   const isStakeValid = stake.trim() !== '' && Number.isFinite(Number(stake)) && Number(stake) > 0;
   const predictionBarrier = getContractBarrier(contractMode, selectedDigit);
-  const showPredictionDigit = showDigitInPrediction(contractMode) && predictionBarrier !== undefined;
+  const showPredictionDigit = !pairedTrade &&
+    showDigitInPrediction(contractMode) && predictionBarrier !== undefined;
   const awaitingDiffersDigit = contractMode === 'DIGITDIFF' && predictionBarrier === undefined;
   const buyButtonLabel = autoTradingStatus === 'stopping'
     ? localize('Stopping...')
@@ -185,7 +216,9 @@ export function TradeControls({
       ? localize('Stop auto-trading')
       : isBuying
         ? localize('Purchasing...')
-        : localize('Start trade');
+        : pairedTrade
+          ? localize('Buy both contracts')
+          : localize('Start trade');
 
   return (
     <div className="space-y-2 sm:space-y-4">
@@ -252,28 +285,69 @@ export function TradeControls({
           <Localize i18n_default_text="Prediction" />
         </p>
         <p className="text-xs sm:text-sm font-medium">
-          <Localize i18n_default_text="Last digit of the price will" />{' '}
-          <span className="text-primary font-bold">
-            {getPredictionText(contractMode, localize)}
-          </span>
-          {showPredictionDigit && (
+          {pairedTrade ? (
+            <Localize i18n_default_text="Open Over 5 and Under 4 contracts together." />
+          ) : (
             <>
-              {' '}
-              <span className="inline-flex w-5 h-5 rounded-full bg-primary text-primary-foreground items-center justify-center text-xs font-bold">
-                {predictionBarrier}
+              <Localize i18n_default_text="Last digit of the price will" />{' '}
+              <span className="text-primary font-bold">
+                {getPredictionText(contractMode, localize)}
               </span>
-            </>
-          )}
-          {awaitingDiffersDigit && (
-            <>
-              {' '}
-              <span className="text-muted-foreground">
-                <Localize i18n_default_text="Select a digit for Differs" />
-              </span>
+              {showPredictionDigit && (
+                <>
+                  {' '}
+                  <span className="inline-flex w-5 h-5 rounded-full bg-primary text-primary-foreground items-center justify-center text-xs font-bold">
+                    {predictionBarrier}
+                  </span>
+                </>
+              )}
+              {awaitingDiffersDigit && (
+                <>
+                  {' '}
+                  <span className="text-muted-foreground">
+                    <Localize i18n_default_text="Select a digit for Differs" />
+                  </span>
+                </>
+              )}
             </>
           )}
         </p>
-        {(proposal || isProposalLoading) && (
+        {pairedTrade ? (
+          <div className="space-y-1 border-t border-border pt-1">
+            {isPairedProposalLoading ? (
+              <Skeleton className="h-4 w-full" />
+            ) : pairedProposals?.overFive && pairedProposals.underFour ? (
+              <>
+                <div className="flex justify-between gap-2 text-xs">
+                  <span className="text-muted-foreground">{localize('Over 5 payout')}</span>
+                  <span className="font-semibold">
+                    {formatAmount(pairedProposals.overFive.payout, locale)} USD
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 text-xs">
+                  <span className="text-muted-foreground">{localize('Under 4 payout')}</span>
+                  <span className="font-semibold">
+                    {formatAmount(pairedProposals.underFour.payout, locale)} USD
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 border-t border-border pt-1 text-xs">
+                  <span className="text-muted-foreground">{localize('Combined stake / payout')}</span>
+                  <span className="font-bold">
+                    {formatAmount(
+                      pairedProposals.overFive.askPrice + pairedProposals.underFour.askPrice,
+                      locale
+                    )}
+                    {' / '}
+                    {formatAmount(
+                      pairedProposals.overFive.payout + pairedProposals.underFour.payout,
+                      locale
+                    )} USD
+                  </span>
+                </div>
+              </>
+            ) : null}
+          </div>
+        ) : (proposal || isProposalLoading) && (
           <div className="flex items-center justify-between pt-1 border-t border-border">
             <span className="text-xs text-muted-foreground">
               <Localize i18n_default_text="Payout" />
@@ -301,7 +375,13 @@ export function TradeControls({
           className="h-11 w-full rounded-lg bg-[rgb(var(--buy-background))] px-6 font-bold text-[rgb(var(--buy-foreground))] shadow-[0_0_22px_rgb(0_195_144/0.18)] hover:brightness-110 sm:h-12 sm:px-8"
           disabled={isAutoTrading
             ? autoTradingStatus === 'stopping'
-            : !isConnected || isBuying || !isStakeValid || !isDurationValid}
+            : !isConnected || isBuying || !isStakeValid || !isDurationValid ||
+              awaitingDiffersDigit ||
+              (pairedTrade && (
+                isPairedProposalLoading ||
+                !pairedProposals?.overFive ||
+                !pairedProposals.underFour
+              ))}
           onClick={onBuy}
         >
           {buyButtonLabel}

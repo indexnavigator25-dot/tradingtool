@@ -50,6 +50,7 @@ import { cn } from '@/lib/utils';
 import type { ActiveSymbol, Tick, ProposalInfo, DurationLimits } from '@deriv/core';
 import { CurrentTickDisplay } from './current-tick-display';
 import { DigitStatsBar } from './digit-stats-bar';
+import { PairedContractSummary } from './trade-controls';
 import type { ContractMode, TradeType, DigitStats } from '../lib/types';
 import type { DurationOption, TradeDurationUnit } from '@/lib/duration-utils';
 import type { ControlKey, DigitsAppConfig, StyleVariant } from '../lib/app-config';
@@ -76,6 +77,7 @@ function getDigitTradeTypeOptions(
     { value: 'matches-differs', label: localize('Differs') },
     { value: 'over-under', label: localize('Over/Under') },
     { value: 'even-odd', label: localize('Even/Odd') },
+    { value: 'over-under-pair', label: localize('Over 5 + Under 4') },
   ];
 }
 
@@ -88,6 +90,7 @@ function getContractModeOptions(
       { value: 'DIGITOVER', label: localize('Over 1') },
       { value: 'DIGITUNDER', label: localize('Under 8') },
     ],
+    'over-under-pair': [],
     'even-odd': [
       { value: 'DIGITEVEN', label: localize('Even') },
       { value: 'DIGITODD', label: localize('Odd') },
@@ -133,6 +136,7 @@ export interface ConfigurableBuyButtonProps {
   isBuying: boolean;
   autoTradingStatus?: 'idle' | 'scanning' | 'running' | 'stopping';
   isInputValid?: boolean;
+  manualLabel?: string;
 }
 
 export function ConfigurableBuyButton({
@@ -142,6 +146,7 @@ export function ConfigurableBuyButton({
   isBuying,
   autoTradingStatus = 'idle',
   isInputValid = true,
+  manualLabel,
 }: ConfigurableBuyButtonProps) {
   const { localize } = useAppTranslations();
 
@@ -155,7 +160,7 @@ export function ConfigurableBuyButton({
       ? localize('Stop auto-trading')
       : isBuying
         ? localize('Purchasing...')
-        : localize('Start trade');
+        : manualLabel ?? localize('Start trade');
 
   const variants: Record<StyleVariant, () => React.ReactNode> = {
     // a — pill (current)
@@ -212,6 +217,12 @@ export interface ConfigurableDigitsControlsProps {
   contractMode: ContractMode;
   onContractModeChange: (mode: ContractMode) => void;
   selectedDigit: number | null;
+  onDigitSelect?: (digit: number) => void;
+  pairedProposals?: {
+    overFive: ProposalInfo | null;
+    underFour: ProposalInfo | null;
+  };
+  isPairedProposalLoading?: boolean;
   stake: string;
   onStakeChange: (value: string) => void;
   duration: number;
@@ -268,6 +279,9 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
     contractMode,
     onContractModeChange,
     selectedDigit,
+    onDigitSelect,
+    pairedProposals,
+    isPairedProposalLoading = false,
     stake,
     onStakeChange,
     duration,
@@ -537,6 +551,7 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
           digitStats={digitStats}
           selectedDigit={selectedDigit}
           lastDigit={lastDigit}
+          onDigitSelect={contractMode === 'DIGITDIFF' ? onDigitSelect : undefined}
           headerRight={inlineTick}
           disabled={isAutoTrading}
         />
@@ -567,7 +582,8 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
                   )}
                   <Button
                     variant={isSelected ? 'default' : 'outline'}
-                    disabled
+                    disabled={isAutoTrading || contractMode !== 'DIGITDIFF' || !onDigitSelect}
+                    onClick={() => onDigitSelect?.(digit)}
                     data-digit={digit}
                     data-selected={isSelected}
                     data-rank={rank ?? 'none'}
@@ -603,7 +619,8 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
                 <Button
                   key={digit}
                   variant={isSelected ? 'default' : 'outline'}
-                  disabled
+                  disabled={isAutoTrading || contractMode !== 'DIGITDIFF' || !onDigitSelect}
+                  onClick={() => onDigitSelect?.(digit)}
                   data-digit={digit}
                   data-selected={isSelected}
                   data-rank={rank ?? 'none'}
@@ -641,6 +658,7 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
   // ── Contract mode (3 styles) ────────────────────────────────────────────
   // Real control = ToggleGroup. Every variant keeps onContractModeChange.
   const renderContractMode = () => {
+    if (tradeType === 'over-under-pair') return <PairedContractSummary />;
     const modeOptions = contractModeOptions[tradeType];
 
     const variants: Record<StyleVariant, () => React.ReactNode> = {
@@ -874,12 +892,28 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
   // ── Prediction + payout (3 styles) ──────────────────────────────────────
   // Real control = the bordered prediction box. Same data in every variant.
   const renderPrediction = () => {
-    const predictionText = getPredictionText(contractMode, localize);
+    const pairedTrade = tradeType === 'over-under-pair';
+    const predictionText = pairedTrade
+      ? localize('Over 5 + Under 4')
+      : getPredictionText(contractMode, localize);
     const predictionBarrier = getContractBarrier(contractMode, selectedDigit);
-    const showDigit = showDigitInPrediction(contractMode) && predictionBarrier !== undefined;
+    const showDigit = !pairedTrade &&
+      showDigitInPrediction(contractMode) && predictionBarrier !== undefined;
     const awaitingDiffersScan = contractMode === 'DIGITDIFF' && predictionBarrier === undefined;
-    const payoutEl =
-      proposal || isProposalLoading ? (
+    const payoutEl = pairedTrade
+      ? isPairedProposalLoading
+        ? <Skeleton className="h-4 w-24" />
+        : pairedProposals?.overFive && pairedProposals.underFour
+          ? (
+            <span className="text-sm font-bold text-foreground">
+              {formatAmount(
+                pairedProposals.overFive.payout + pairedProposals.underFour.payout,
+                locale
+              )} USD
+            </span>
+          )
+          : null
+      : proposal || isProposalLoading ? (
         isProposalLoading ? (
           <Skeleton className="h-4 w-24" />
         ) : (
@@ -895,7 +929,9 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
             <Localize i18n_default_text="Prediction" />
           </p>
           <p className="text-xs font-medium sm:text-sm">
-            <Localize i18n_default_text="Last digit of the price will" />{' '}
+            {pairedTrade
+              ? <Localize i18n_default_text="Open both contracts:" />
+              : <Localize i18n_default_text="Last digit of the price will" />}{' '}
             <span className="text-primary font-bold">{predictionText}</span>
             {showDigit && (
               <>
@@ -914,10 +950,12 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
               </>
             )}
           </p>
-          {(proposal || isProposalLoading) && (
+          {(pairedTrade
+            ? isPairedProposalLoading || !!pairedProposals?.overFive && !!pairedProposals.underFour
+            : proposal || isProposalLoading) && (
             <div className="flex items-center justify-between border-t border-border pt-1">
               <span className="text-xs text-muted-foreground">
-                <Localize i18n_default_text="Payout" />
+                <Localize i18n_default_text={pairedTrade ? 'Combined payout' : 'Payout'} />
               </span>
               {payoutEl}
             </div>
@@ -928,7 +966,9 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
       b: () => (
         <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
           <span className="font-medium">
-            <Localize i18n_default_text="Last digit will" />{' '}
+            {pairedTrade
+              ? <Localize i18n_default_text="Open:" />
+              : <Localize i18n_default_text="Last digit will" />}{' '}
             <span className="text-primary font-bold">{predictionText}</span>
             {showDigit && (
               <>
@@ -954,7 +994,9 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
       c: () => (
         <div className="flex w-full items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
           <span className="font-medium">
-            <Localize i18n_default_text="Will" />{' '}
+            {pairedTrade
+              ? <Localize i18n_default_text="Open:" />
+              : <Localize i18n_default_text="Will" />}{' '}
             <span className="text-primary font-bold">{predictionText}</span>
             {showDigit && (
               <>
@@ -996,7 +1038,13 @@ export function ConfigurableDigitsControls(props: ConfigurableDigitsControlsProp
         onBuy={onBuy}
         isBuying={isBuying}
         autoTradingStatus={props.autoTradingStatus}
-        isInputValid={isStakeValid && isDurationValid}
+        isInputValid={isStakeValid && isDurationValid &&
+          !(contractMode === 'DIGITDIFF' && selectedDigit === null) &&
+          (tradeType !== 'over-under-pair' ||
+            (!!pairedProposals?.overFive && !!pairedProposals.underFour))}
+        manualLabel={tradeType === 'over-under-pair'
+          ? localize('Buy both contracts')
+          : undefined}
       />
     );
 

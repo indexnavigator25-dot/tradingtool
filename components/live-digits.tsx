@@ -77,6 +77,9 @@ export function LiveDigits({
       contractMode={trading.contractMode}
       setContractMode={trading.setContractMode}
       selectedDigit={trading.selectedDigit}
+      setSelectedDigit={trading.setSelectedDigit}
+      pairedProposals={trading.pairedProposals}
+      isPairedProposalLoading={trading.isPairedProposalLoading}
       stake={trading.stake}
       setStake={trading.setStake}
       duration={trading.duration}

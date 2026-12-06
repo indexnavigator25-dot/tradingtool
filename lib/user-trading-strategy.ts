@@ -18,6 +18,19 @@ export interface StrategyContractOption {
   contractDescription: string;
 }
 
+export const OVER_FIVE_UNDER_FOUR_OPTIONS: StrategyContractOption[] = [
+  { contractMode: 'DIGITOVER', barrier: 5, contractDescription: 'Over 5' },
+  { contractMode: 'DIGITUNDER', barrier: 4, contractDescription: 'Under 4' },
+];
+
+export function isOverFiveUnderFourPair(
+  options: readonly StrategyContractOption[]
+): boolean {
+  return options.length === 2 &&
+    options.some((option) => option.contractMode === 'DIGITOVER' && option.barrier === 5) &&
+    options.some((option) => option.contractMode === 'DIGITUNDER' && option.barrier === 4);
+}
+
 export interface UserTradingStrategy {
   contractMode: Exclude<ContractMode, 'DIGITMATCH'>;
   barrier: number | null;
@@ -86,6 +99,8 @@ export function createStrategyForGroup(
   strategy: UserTradingStrategy,
   group: StrategyGroup
 ): UserTradingStrategy {
+  if (isOverFiveUnderFourPair(strategy.contractOptions)) return strategy;
+
   const contractOptions: StrategyContractOption[] = group === 'A'
     ? [
         { contractMode: 'DIGITOVER', barrier: 0, contractDescription: 'Over 0' },
@@ -112,7 +127,6 @@ export function createStrategyForGroup(
 
   return {
     ...strategy,
-    automaticConditions: true,
     contractMode: firstOption.contractMode,
     barrier: firstOption.barrier,
     contractOptions,
@@ -199,6 +213,12 @@ function compileTrigger(condition: string): DigitTrigger | null {
   const digitMatch = condition.match(/\b(?:last\s+)?digit\s+(?:is|equals?)\s+([0-9])\b/);
   if (digitMatch?.[1]) {
     const digit = Number(digitMatch[1]);
+    return { kind: 'digit', digit, description: `when the last digit is ${digit}` };
+  }
+
+  const directDigitMatch = condition.match(/\b(?:last\s+)?digit\s+([0-9])\b/);
+  if (directDigitMatch?.[1]) {
+    const digit = Number(directDigitMatch[1]);
     return { kind: 'digit', digit, description: `when the last digit is ${digit}` };
   }
 
@@ -340,11 +360,18 @@ export function compileUserTradingStrategy(description: string): StrategyCompila
   )))
     .join(' / ');
 
-  const triggers = conditionText.trim()
-    ? conditionText.split(/\s+(?:and|or)\s+/i).map(compileTrigger).filter(
-        (trigger): trigger is DigitTrigger => trigger !== null
-      )
+  const conditionParts = conditionText.trim()
+    ? conditionText.split(/\s+(?:and|or)\s+/i)
     : [];
+  const triggers = conditionParts.map(compileTrigger).filter(
+    (trigger): trigger is DigitTrigger => trigger !== null
+  );
+  if (triggers.length !== conditionParts.length) {
+    return {
+      strategy: null,
+      error: 'Entry logic was not recognized. Use a digit, a digit sequence, consecutive even/odd or high/low digits, or consecutive losing digits.',
+    };
+  }
 
   return {
     strategy: {
@@ -352,10 +379,8 @@ export function compileUserTradingStrategy(description: string): StrategyCompila
       barrier,
       contractOptions,
       triggers,
-      automaticConditions: true,
-      description: formatUserTradingStrategyDescription(
-        contractDescription || normalized
-      ),
+      automaticConditions: triggers.length === 0,
+      description: formatUserTradingStrategyDescription(normalized),
       contractDescription,
     },
     error: null,
